@@ -30,10 +30,11 @@ public class UpdateProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (!Updater.APK_NAME.equals(uri.getLastPathSegment())) {
+        String name = uri.getLastPathSegment();
+        if (!Updater.APK_NAME.equals(name) && !Companions.isApkName(name)) {
             throw new FileNotFoundException(uri.toString());
         }
-        return ParcelFileDescriptor.open(file(), ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), name), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
@@ -44,7 +45,12 @@ public class UpdateProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sortOrder) {
         MatrixCursor c = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
-        c.addRow(new Object[]{"domivka.apk", file().length()});
+        String name = uri.getLastPathSegment();
+        if (Companions.isApkName(name)) {
+            c.addRow(new Object[]{name, new File(getContext().getCacheDir(), name).length()});
+        } else {
+            c.addRow(new Object[]{"domivka.apk", file().length()});
+        }
         return c;
     }
 

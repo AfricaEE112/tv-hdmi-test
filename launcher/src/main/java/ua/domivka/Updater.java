@@ -27,7 +27,7 @@ import java.net.URL;
  */
 final class Updater {
 
-    private static final String BASE = "https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/";
+    static final String BASE = "https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/";
     private static final String P_LAST_CHECK = "update_last_check";
     private static final String P_AVAILABLE = "update_available_code";
     private static final String P_AVAILABLE_NAME = "update_available_name";
@@ -271,7 +271,7 @@ final class Updater {
         }
     }
 
-    private static String get(String url) throws Exception {
+    static String get(String url) throws Exception {
         HttpURLConnection conn = open(url);
         try (InputStream in = conn.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

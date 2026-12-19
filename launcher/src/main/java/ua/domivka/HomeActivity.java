@@ -154,6 +154,7 @@ public class HomeActivity extends Activity {
             refreshWeather(false);
             if (resumed) {
                 Updater.checkAndPrompt(HomeActivity.this, false);
+                Companions.checkAndPrompt(HomeActivity.this, false);
             }
             main.postDelayed(this, 30_000);
         }
@@ -225,6 +226,7 @@ public class HomeActivity extends Activity {
         Alerts.start(this);
         main.postDelayed(() -> Updater.showWhatsNewIfUpdated(this), 1500);
         main.postDelayed(() -> Updater.checkAndPrompt(this, false), 8000);
+        main.postDelayed(() -> Companions.checkAndPrompt(this, false), 20000);
     }
 
     @Override
@@ -1088,6 +1090,15 @@ public class HomeActivity extends Activity {
                 Updater.checkAndPrompt(this, true);
             }
         });
+
+        for (Companions.Companion c : Companions.ALL) {
+            String label = Companions.menuLabel(this, c);
+            if (label == null && Companions.installedCode(this, c.pkg) < 0) label = "Встановити " + c.name;
+            if (label != null) {
+                items.add(label);
+                actions.add(() -> Companions.checkAndPrompt(this, true));
+            }
+        }
 
         items.add("Заводське меню (увімкнути ADB)");
         actions.add(this::confirmFactoryMenu);
