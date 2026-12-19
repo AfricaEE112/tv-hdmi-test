@@ -1,0 +1,1 @@
+  mCurrentFocus=Window{a0b37d9 u0 ua.domivka/ua.domivka.HomeActivity}
