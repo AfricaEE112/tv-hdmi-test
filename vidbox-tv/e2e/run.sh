@@ -13,8 +13,6 @@ focus() { timeout 20 adb shell dumpsys window windows | grep -E "mCurrentFocus" 
 for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 sleep 5
 adb shell getprop ro.build.version.release
-# як телевізор: 1280×720
-adb shell wm size 1280x720; adb shell wm density 213; sleep 2
 adb shell wm size; adb shell wm density
 adb install -r vidbox-tv.apk || { echo "install failed" > "$OUT/FAIL"; exit 0; }
 adb shell settings put system screen_off_timeout 1800000

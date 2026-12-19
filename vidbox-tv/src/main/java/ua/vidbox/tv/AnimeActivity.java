@@ -56,7 +56,7 @@ public class AnimeActivity extends Activity {
     private void show(AnimeTitle t) {
         App.app.remember(t.eps);
         LinearLayout page = Ui.vbox(this);
-        Ui.noClip(page);
+        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
 
         LinearLayout head = Ui.hbox(this);
         head.setPadding(Ui.u(52), Ui.u(26), Ui.u(52), Ui.u(6));

@@ -138,7 +138,6 @@ public class MainActivity extends Activity {
         col.addView(bar, Ui.lin(-1, -2));
 
         content = new FrameLayout(this);
-        Ui.noClip(content);
         col.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         for (int i = 0; i < pages.length; i++) pages[i] = null;
@@ -329,7 +328,7 @@ public class MainActivity extends Activity {
     // ── Головна ──
     private View homePage() {
         LinearLayout page = Ui.vbox(this);
-        Ui.noClip(page);
+        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
 
         FrameLayout hero = new FrameLayout(this);
         heroImg = new ImageView(this);
@@ -475,7 +474,7 @@ public class MainActivity extends Activity {
     // ── Аніме ──
     private View animePage() {
         LinearLayout page = Ui.vbox(this);
-        Ui.noClip(page);
+        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
         if (anime.isEmpty()) {
             TextView t = Ui.text(this, "Аніме ще немає. Папку з аніме вказують у налаштуваннях VidBox на Хаті.", 17, Ui.pal.mute);
             t.setPadding(Ui.u(52), Ui.u(30), Ui.u(52), 0);
@@ -497,7 +496,7 @@ public class MainActivity extends Activity {
 
     private View libraryPage() {
         LinearLayout page = Ui.vbox(this);
-        Ui.noClip(page);
+        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
         LinearLayout ctl = Ui.hbox(this);
         ctl.setGravity(Gravity.CENTER_VERTICAL);
         ctl.setPadding(Ui.u(52), Ui.u(10), Ui.u(52), Ui.u(4));
@@ -583,7 +582,7 @@ public class MainActivity extends Activity {
     // ── Пошук ──
     private View searchPage() {
         LinearLayout page = Ui.vbox(this);
-        Ui.noClip(page);
+        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
         EditText q = new EditText(this);
         q.setSingleLine(true);
         q.setHint("Назва відео чи аніме…  (OK — клавіатура)");
