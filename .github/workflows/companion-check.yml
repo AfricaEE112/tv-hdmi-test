@@ -1,0 +1,33 @@
+# Разова перевірка: Домівка з релізу latest пропонує встановити VidBox і ставить його.
+name: Companion check
+on:
+  push:
+    branches: [companion-check]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: curl -sSL -o domivka.apk https://github.com/${{ github.repository }}/releases/download/latest/domivka.apk && ls -la domivka.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: android-tv
+          arch: x86
+          profile: tv_720p
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p ci-out; adb install -r domivka.apk; adb shell settings put secure install_non_market_apps 1; adb shell am start -n ua.domivka/.HomeActivity; sleep 30; adb exec-out screencap -p > ci-out/1-offer.png; adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 25; adb exec-out screencap -p > ci-out/2-after-ok.png; adb shell dumpsys window windows | grep mCurrentFocus > ci-out/focus.txt; adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; adb exec-out screencap -p > ci-out/3-installer.png; adb logcat -d | grep -iE "domivka|PackageInstaller|FATAL" | tail -80 > ci-out/log.txt
+      - name: Push report
+        if: always()
+        run: |
+          mkdir -p ci-out && cd ci-out && git init -q -b companion-ci && git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm report && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" companion-ci
