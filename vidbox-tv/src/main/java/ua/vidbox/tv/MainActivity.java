@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
     private ImageView heroImg;
     private TextView heroTitle, heroMeta, heroDesc;
     private Runnable heroPending;
+    private ScrollView homeScroll;
+    private boolean quiet;      // фокус переносимо самі — вкладки не перемикати
 
     @Override
     protected void onCreate(Bundle b) {
@@ -121,7 +123,9 @@ public class MainActivity extends Activity {
             t.setClickable(true);
             t.setBackground(Ui.states(Ui.round(Ui.pal.acc, 16), Ui.round(0, 16)));
             t.setOnFocusChangeListener((v, has) -> {
+                if (quiet) return;
                 if (has && tab != idx) show(idx);
+                if (has && idx == 0 && homeScroll != null) homeScroll.smoothScrollTo(0, 0);
             });
             t.setOnClickListener(v -> focusContent());
             tabs.add(t);
@@ -223,9 +227,22 @@ public class MainActivity extends Activity {
             }
             boolean first = !loadedOnce;
             loadedOnce = true;
-            for (int i = 0; i < pages.length; i++) pages[i] = null;
-            show(tab);
-            if (first) focusContent();
+            int ft = focusedTab();
+            boolean inContent = ft < 0 && content.findFocus() != null;
+            if (first) {
+                for (int i = 0; i < pages.length; i++) pages[i] = null;
+            } else {
+                // повернулись із плеєра чи тайтлу: оновлюємо «Продовжити» й аніме, решту не чіпаємо
+                pages[0] = null;
+                pages[1] = null;
+                pages[4] = null;
+            }
+            if (first || tab == 0 || tab == 1 || tab == 4) {
+                show(tab);
+                if (first || inContent) focusContent();
+                else if (ft >= 0) tabs.get(ft).requestFocus();
+                else tabs.get(tab).requestFocus();
+            }
         }, e -> {
             loading = false;
             if (e instanceof Api.AuthException) {
@@ -253,6 +270,12 @@ public class MainActivity extends Activity {
                 default: p = settingsPage(); break;
             }
             pages[idx] = p;
+        }
+        if (content.findFocus() != null && idx < tabs.size()) {
+            // інакше Android сам віддасть фокус першій вкладці й перемкне на «Головну»
+            quiet = true;
+            tabs.get(idx).requestFocus();
+            quiet = false;
         }
         content.removeAllViews();
         if (p.getParent() != null) ((ViewGroup) p.getParent()).removeView(p);
@@ -340,7 +363,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         sv.setFillViewport(true);
-        Ui.noClip(sv);
+        homeScroll = sv;
         LinearLayout rows = Ui.vbox(this);
         Ui.noClip(rows);
         rows.setPadding(0, 0, 0, Ui.u(60));

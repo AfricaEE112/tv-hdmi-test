@@ -22,7 +22,7 @@ final class Nav {
         it.data = v;
         if (v.ep > 0) {
             it.title = "Серія " + v.ep + (v.epTitle.isEmpty() ? "" : " · " + v.epTitle);
-            it.sub = v.title;
+            it.sub = v.series();
         } else {
             it.title = v.title;
             String f = v.shortFolder(), r = v.res();
@@ -115,7 +115,7 @@ final class Nav {
         acts.add(() -> vote(a, v, v.vote == -1 ? 0 : -1));
         opts.add("ⓘ  Про файл");
         acts.add(() -> info(a, v));
-        dialog(a).setTitle(v.ep > 0 ? v.title + " · серія " + v.ep : v.title)
+        dialog(a).setTitle(v.ep > 0 ? v.series() + " · серія " + v.ep : v.title)
                 .setItems(opts.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .show();
     }

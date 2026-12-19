@@ -321,7 +321,7 @@ public class PlayerActivity extends Activity {
 
     private void updateSub() {
         StringBuilder s = new StringBuilder();
-        if (v.ep > 0) s.append(v.title);
+        if (v.ep > 0) s.append(v.series());
         else s.append(v.shortFolder());
         int qi = indexInQueue();
         if (ids.size() > 1 && qi >= 0) s.append("   ·   ").append(qi + 1).append(" з ").append(ids.size());
@@ -908,7 +908,7 @@ public class PlayerActivity extends Activity {
             v.vote = nv;
             showNotice(nv == 1 ? "Позначено: подобається" : "Оцінку прибрано");
         });
-        dialog().setTitle(v.ep > 0 ? v.title + " · серія " + v.ep : v.title)
+        dialog().setTitle(v.ep > 0 ? v.series() + " · серія " + v.ep : v.title)
                 .setItems(names.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 

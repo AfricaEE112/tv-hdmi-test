@@ -163,6 +163,13 @@ final class Video {
         return v;
     }
 
+    /** Для серії аніме — назва тайтлу (сервер шле «Тайтл · Серія 3 — назва»). */
+    String series() {
+        if (ep <= 0) return title;
+        int i = title.indexOf(" · Серія ");
+        return i > 0 ? title.substring(0, i) : title;
+    }
+
     boolean resumable(boolean resume) {
         return resume && pos > 15 && dur > 0 && pos < dur * 0.95;
     }
