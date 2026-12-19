@@ -11,6 +11,9 @@ on:
       - ".github/workflows/vidbox-tv.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: vidbox-tv-${{ github.ref }}
   cancel-in-progress: true
@@ -110,5 +113,18 @@ jobs:
           name: tv-e2e
           path: ci-out
           if-no-files-found: ignore
+      - name: Push report to branch vidbox-tv-ci
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-out && cp vidbox-tv.apk ci-out/ 2>/dev/null || true
+          cd ci-out
+          git init -q -b vidbox-tv-ci
+          git config user.name "vidbox-tv-ci"
+          git config user.email "vidbox-tv-ci@users.noreply.github.com"
+          echo "run ${{ github.run_number }} (${{ github.sha }})" > RUN.txt
+          git add -A
+          git commit -q -m "CI report ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" vidbox-tv-ci
       - name: Fail if the check failed
         run: test -f ci-out/OK
