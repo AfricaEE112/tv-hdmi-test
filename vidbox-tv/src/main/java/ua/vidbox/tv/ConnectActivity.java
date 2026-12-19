@@ -152,16 +152,6 @@ public class ConnectActivity extends Activity {
     }
 
     private void askPassword(String base, Hello h) {
-        String saved = base.equals(App.app.prefs.server()) ? App.app.prefs.token() : "";
-        if (!saved.isEmpty()) {
-            // збережений вхід ще дійсний?
-            App.bg(this, () -> {
-                App.app.prefs.server(base);
-                App.app.api.get("/api/status");
-                return true;
-            }, ok -> done(base, saved), e -> showPasswordDialog(base, h));
-            return;
-        }
         showPasswordDialog(base, h);
     }
 
@@ -187,6 +177,8 @@ public class ConnectActivity extends Activity {
 
     private void done(String base, String token) {
         if (discovery != null) discovery.stop();
+        App.app.prefs.auth(!token.isEmpty());
+        App.app.locked = false;
         boolean changed = !base.equals(App.app.prefs.server());
         App.app.prefs.server(base);
         App.app.prefs.token(token);

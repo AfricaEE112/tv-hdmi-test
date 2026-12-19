@@ -34,6 +34,54 @@ public class App extends Application {
         prefs = new Prefs(this);
         api = new Api(prefs);
         img = new Img(this, api);
+        registerActivityLifecycleCallbacks(new Lock());
+    }
+
+    /** Апку закрито або згорнуто (Додому, вимкнення ТВ) — наступного разу знову пароль. */
+    boolean locked;
+
+    private final class Lock implements ActivityLifecycleCallbacks {
+        private int started;
+
+        @Override
+        public void onActivityStarted(Activity a) {
+            started++;
+            if (locked && !(a instanceof MainActivity) && !(a instanceof ConnectActivity)) {
+                // повернулись просто в плеєр чи тайтл — спершу пароль
+                a.startActivity(new android.content.Intent(a, MainActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                a.finish();
+            }
+        }
+
+        @Override
+        public void onActivityStopped(Activity a) {
+            started = Math.max(0, started - 1);
+            if (started == 0 && !a.isChangingConfigurations()) {
+                prefs.token("");
+                locked = prefs.auth();
+            }
+        }
+
+        @Override
+        public void onActivityCreated(Activity a, android.os.Bundle b) {
+        }
+
+        @Override
+        public void onActivityResumed(Activity a) {
+        }
+
+        @Override
+        public void onActivityPaused(Activity a) {
+        }
+
+        @Override
+        public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) {
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity a) {
+        }
     }
 
     interface Job<T> {

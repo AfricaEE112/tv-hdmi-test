@@ -72,6 +72,16 @@ key KEYCODE_ENTER; sleep 2
 key KEYCODE_DPAD_CENTER; sleep 14; shot player-hevc
 key KEYCODE_BACK KEYCODE_BACK; sleep 2
 
+# пароль: вмикаємо на сервері, згортаємо апку й відкриваємо знову — має спитати
+curl -s -X POST -H 'Content-Type: application/json' -d '{"password":"1234"}' http://127.0.0.1:8800/api/password; echo
+key KEYCODE_HOME; sleep 2
+adb shell am start -n $PKG/.MainActivity; sleep 6; shot lock
+adb shell input text "0000"; key KEYCODE_ENTER; sleep 3; shot lock-wrong
+adb shell input text "1234"; key KEYCODE_ENTER; sleep 8; shot unlocked
+key KEYCODE_HOME; sleep 2
+adb shell am start -n $PKG/.MainActivity; sleep 5; shot lock-again
+adb shell input text "1234"; key KEYCODE_ENTER; sleep 8; shot unlocked-again
+
 timeout 60 adb logcat -d > "$OUT/logcat.txt"
 grep -n "VidBox\|ua.vidbox.tv" "$OUT/logcat.txt" | tail -80 > "$OUT/logcat-app.txt" || true
 cp /tmp/vidbox-server.log "$OUT/" 2>/dev/null || true

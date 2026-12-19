@@ -9,6 +9,7 @@ final class Prefs {
 
     Prefs(Context c) {
         p = c.getSharedPreferences("vidbox", Context.MODE_PRIVATE);
+        if (p.contains("token")) p.edit().remove("token").apply();    // старий збережений вхід (версія 1.0)
     }
 
     private String s(String k, String d) {
@@ -28,12 +29,27 @@ final class Prefs {
         put("server", v);
     }
 
+    /**
+     * Вхід живе лише в пам'яті, поки апка відкрита: на диск не пишеться, тож після кожного
+     * запуску (і повернення до апки) VidBox знову просить пароль.
+     */
+    private static String sessionToken = "";
+
     String token() {
-        return s("token", "");
+        return sessionToken;
     }
 
     void token(String v) {
-        put("token", v);
+        sessionToken = v == null ? "" : v;
+    }
+
+    /** На цьому VidBox увімкнено пароль (тоді апка щоразу просить його). */
+    boolean auth() {
+        return p.getBoolean("auth", false);
+    }
+
+    void auth(boolean v) {
+        p.edit().putBoolean("auth", v).apply();
     }
 
     /** Якість: auto, orig, 1080, 720, 480. */

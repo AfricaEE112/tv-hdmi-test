@@ -68,8 +68,12 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
-        build();
-        load();
+        if (needsPassword()) {
+            showLock();
+        } else {
+            build();
+            load();
+        }
         Updater.checkAndPrompt(this, false);
         Updater.showWhatsNewIfUpdated(this);
     }
@@ -78,13 +82,25 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         Ui.init(this);
+        if (needsPassword()) {
+            showLock();
+            return;
+        }
         build();
         load();
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        // повернулись до апки після «Додому» чи вимкнення ТВ — знову пароль
+        if (needsPassword() && !lockShown) showLock();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (lockShown) return;
         if (needReload) {
             needReload = false;
             load();
@@ -96,6 +112,97 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         needReload = loadedOnce;     // повернулись із плеєра — «Продовжити» могло змінитись
+    }
+
+    // ── пароль при кожному запуску ──
+    private boolean lockShown;
+
+    private boolean needsPassword() {
+        return App.app.prefs.auth() && App.app.prefs.token().isEmpty();
+    }
+
+    private void showLock() {
+        lockShown = true;
+        loading = false;
+        lib = null;
+        for (int i = 0; i < pages.length; i++) pages[i] = null;
+        FrameLayout root = new FrameLayout(this);
+        LinearLayout col = Ui.vbox(this);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.addView(col, Ui.frame(Ui.u(460), -2, Gravity.CENTER));
+
+        TextView logo = Ui.title(this, "▶_ VidBox", 40);
+        logo.setTextColor(Ui.pal.acc);
+        col.addView(logo);
+        TextView hint = Ui.text(this, "Введіть пароль VidBox", 18, Ui.pal.fg);
+        col.addView(hint, Ui.lin(-2, -2, 0, Ui.u(18), 0, 0));
+        TextView where = Ui.monoText(this, App.app.prefs.server().replace("http://", ""), 13, Ui.pal.mute);
+        col.addView(where, Ui.lin(-2, -2, 0, Ui.u(6), 0, Ui.u(22)));
+
+        EditText pw = new EditText(this);
+        pw.setSingleLine(true);
+        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.setImeOptions(EditorInfo.IME_ACTION_GO);
+        pw.setHint("Пароль  (OK — клавіатура)");
+        pw.setTextColor(Ui.pal.fg);
+        pw.setHintTextColor(Ui.alpha(Ui.pal.mute, 0.7f));
+        pw.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.u(18));
+        pw.setGravity(Gravity.CENTER);
+        pw.setPadding(Ui.u(18), Ui.u(12), Ui.u(18), Ui.u(12));
+        pw.setBackground(Ui.states(Ui.outline(Ui.pal.bg3, Ui.pal.acc, 2, 12), Ui.outline(Ui.pal.bg2, Ui.pal.line, 1, 12)));
+        col.addView(pw, Ui.lin(-1, -2));
+
+        TextView status = Ui.text(this, "", 14, Ui.pal.mute);
+        status.setGravity(Gravity.CENTER);
+        col.addView(status, Ui.lin(-1, -2, 0, Ui.u(12), 0, 0));
+
+        LinearLayout btns = Ui.hbox(this);
+        btns.setGravity(Gravity.CENTER);
+        Ui.noClip(btns);
+        boolean[] busy = {false};
+        Runnable submit = () -> {
+            String p = pw.getText().toString();
+            if (busy[0] || p.isEmpty()) return;
+            busy[0] = true;
+            status.setTextColor(Ui.pal.mute);
+            status.setText("Перевіряю…");
+            String base = App.app.prefs.server();
+            App.bg(this, () -> Api.login(base, p), tok -> {
+                busy[0] = false;
+                if (tok.isEmpty()) {          // на ПК пароль вимкнули — більше не питаємо
+                    App.app.prefs.auth(false);
+                }
+                App.app.prefs.token(tok);
+                App.app.locked = false;
+                lockShown = false;
+                loadedOnce = false;
+                InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (im != null) im.hideSoftInputFromWindow(pw.getWindowToken(), 0);
+                build();
+                load();
+            }, err -> {
+                busy[0] = false;
+                pw.setText("");
+                status.setTextColor(0xFFFF7A6B);
+                status.setText(err.getMessage() == null ? "Не вдалося увійти" : err.getMessage());
+                pw.requestFocus();
+            });
+        };
+        pw.setOnEditorActionListener((v, id, e) -> {
+            boolean enter = e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER;
+            if (enter && e.getAction() != KeyEvent.ACTION_DOWN) return true;
+            if (id == EditorInfo.IME_ACTION_GO || id == EditorInfo.IME_ACTION_DONE || enter) {
+                submit.run();
+                return true;
+            }
+            return false;
+        });
+        btns.addView(Ui.button(this, "Увійти", v -> submit.run()), Ui.lin(-2, -2, 0, Ui.u(14), Ui.u(12), 0));
+        btns.addView(Ui.button(this, "Інший сервер", v -> openConnect()), Ui.lin(-2, -2, 0, Ui.u(14), 0, 0));
+        col.addView(btns);
+
+        setContentView(root);
+        pw.post(pw::requestFocus);
     }
 
     // ── каркас ──
@@ -246,7 +353,8 @@ public class MainActivity extends Activity {
             loading = false;
             if (e instanceof Api.AuthException) {
                 App.app.prefs.token("");
-                openConnect();
+                App.app.prefs.auth(true);
+                showLock();
                 return;
             }
             if (lib == null) message("Не вдалося з'єднатися з VidBox (" + App.app.prefs.server() + ").\n" + e.getMessage()
@@ -308,6 +416,13 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (lockShown) {
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP) finish();
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) {
             int ft = focusedTab();
             if (ft < 0 && !tabs.isEmpty() && lib != null) {           // з вмісту — на вкладку
