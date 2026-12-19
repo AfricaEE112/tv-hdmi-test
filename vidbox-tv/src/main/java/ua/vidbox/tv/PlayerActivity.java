@@ -703,8 +703,8 @@ public class PlayerActivity extends Activity {
             long shown = scrubbing ? scrubTarget : cur;
             long buffered = ("live".equals(source) ? offset : 0) + player.getBufferedPosition();
             bar.set(shown, buffered, dur, scrubbing);
-            timeL.setText(Ui.dur(shown / 1000.0).isEmpty() ? "0:00" : Ui.dur(shown / 1000.0));
-            timeR.setText(dur > 0 ? "−" + Ui.dur(Math.max(0, dur - shown) / 1000.0) + "  /  " + Ui.dur(dur / 1000.0) : "");
+            timeL.setText(clock(shown));
+            timeR.setText(dur > 0 ? "−" + clock(Math.max(0, dur - shown)) + "  /  " + clock(dur) : "");
             double c = cur / 1000.0;
             if (player.isPlaying()) {
                 if (watchLast != null) {
@@ -725,6 +725,11 @@ public class PlayerActivity extends Activity {
             root.postDelayed(this, 250);
         }
     };
+
+    private static String clock(long ms) {
+        String d = Ui.dur(ms / 1000.0);
+        return d.isEmpty() ? "0:00" : d;
+    }
 
     // ── пульт ──
     @Override
