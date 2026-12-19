@@ -8,6 +8,7 @@ on:
     branches: [main, vidbox-tv]
     paths:
       - "vidbox-tv/**"
+      - "launcher/**"
       - ".github/workflows/vidbox-tv.yml"
   workflow_dispatch:
 
@@ -34,7 +35,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle :vidbox-tv:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          gradle :vidbox-tv:assembleDebug :launcher:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
       - name: Report build errors
         if: failure()
         shell: bash
