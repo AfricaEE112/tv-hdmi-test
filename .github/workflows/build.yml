@@ -30,6 +30,7 @@ jobs:
         run: |
           cp launcher/build/outputs/apk/debug/launcher-debug.apk domivka.apk
           cp app/build/outputs/apk/debug/app-debug.apk hdmi-test.apk
+          cp vidbox-tv/build/outputs/apk/debug/vidbox-tv-debug.apk vidbox-tv.apk
           (cd tools && zip -r ../tv-tools.zip .)
           # Для оновлення по повітрю: Домівка порівнює versionCode зі своїм і показує notes
           python3 - <<'PY'
@@ -42,6 +43,17 @@ jobs:
               json.dump({"versionCode": vc, "versionName": vn, "notes": notes}, f, ensure_ascii=False)
           PY
           cat version.json
+          # VidBox для телевізора: так само оновлюється по повітрю
+          python3 - <<'PY'
+          import json, re
+          g = open('vidbox-tv/build.gradle', encoding='utf-8').read()
+          vc = int(re.search(r"versionCode (\d+)", g).group(1))
+          vn = re.search(r"versionName '([^']+)'", g).group(1)
+          notes = open('vidbox-tv/src/main/res/raw/whatsnew.txt', encoding='utf-8').read().strip()
+          with open('vidbox-tv.json', 'w', encoding='utf-8') as f:
+              json.dump({"versionCode": vc, "versionName": vn, "notes": notes}, f, ensure_ascii=False)
+          PY
+          cat vidbox-tv.json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -49,16 +61,18 @@ jobs:
           path: |
             domivka.apk
             hdmi-test.apk
+            vidbox-tv.apk
 
       # Постійні посилання для завантаження:
       # https://github.com/<власник>/<репозиторій>/releases/download/latest/domivka.apk
       # https://github.com/<власник>/<репозиторій>/releases/download/latest/hdmi-test.apk
+      # https://github.com/<власник>/<репозиторій>/releases/download/latest/vidbox-tv.apk
       - name: Publish "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest domivka.apk hdmi-test.apk tv-tools.zip version.json \
+          gh release create latest domivka.apk hdmi-test.apk vidbox-tv.apk tv-tools.zip version.json vidbox-tv.json \
             --target "${{ github.sha }}" \
             --title "Остання збірка" \
             --notes "Автоматична збірка з коміту ${{ github.sha }}"

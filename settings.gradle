@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HdmiTest"
-include ':app', ':launcher'
+include ':app', ':launcher', ':vidbox-tv'

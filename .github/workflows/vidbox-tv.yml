@@ -1,0 +1,114 @@
+# VidBox для телевізора: збірка і перевірка на емуляторі Android TV 7.0 (як Bravis)
+# зі справжнім сервером VidBox з репозиторію hata і тестовими відео.
+# Реліз робить build.yml (з main), тут — лише перевірка: скріншоти й журнал в артефакті.
+name: VidBox TV
+
+on:
+  push:
+    branches: [main, vidbox-tv]
+    paths:
+      - "vidbox-tv/**"
+      - ".github/workflows/vidbox-tv.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: vidbox-tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :vidbox-tv:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          msg=$(grep -E "error:|warning: \[|What went wrong|Could not|> " build.log | head -60 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Gradle build failed::$msg"
+      - name: Keep the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+      - run: cp vidbox-tv/build/outputs/apk/debug/vidbox-tv-debug.apk vidbox-tv.apk && ls -la vidbox-tv.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidbox-tv-apk
+          path: vidbox-tv.apk
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AfricaEE112/hata
+          path: hata
+      - uses: actions/download-artifact@v4
+        with:
+          name: vidbox-tv-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: ffmpeg cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ffmpeg
+          key: ffmpeg-btbn-linux64-gpl-v1
+      - name: Install ffmpeg
+        run: |
+          if [ ! -x "$HOME/ffmpeg/bin/ffmpeg" ]; then
+            mkdir -p "$HOME/ffmpeg"
+            curl -sSL --retry 3 --max-time 300 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              | tar -xJ -C "$HOME/ffmpeg" --strip-components=1 \
+              || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg; }
+          fi
+          [ -x "$HOME/ffmpeg/bin/ffmpeg" ] && echo "$HOME/ffmpeg/bin" >> "$GITHUB_PATH" || true
+      - name: Test videos cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/vids
+            ~/anime
+            ~/manga
+          key: tv-e2e-videos-${{ hashFiles('hata/apps/vidbox/android/e2e/server.sh') }}
+      - name: Start VidBox server with test videos
+        run: bash hata/apps/vidbox/android/e2e/server.sh
+      - name: Run on Android TV 7.0 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: android-tv
+          arch: x86
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: bash vidbox-tv/e2e/run.sh
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-e2e
+          path: ci-out
+          if-no-files-found: ignore
+      - name: Fail if the check failed
+        run: test -f ci-out/OK
