@@ -134,7 +134,7 @@ final class Companions {
         }
         if (!manual && (prefs(a).getBoolean("comp_" + x.pkg + "_never", false) || promptedThisSession.contains(x.pkg))) return;
         promptedThisSession.add(x.pkg);
-        new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog d0 = new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Встановити " + x.name + "?")
                 .setMessage(x.pitch + "\n\nЗавантажу і відкрию встановлення — займе хвилину. "
                         + "Потім " + x.name + " з'явиться серед застосунків.")
@@ -145,6 +145,9 @@ final class Companions {
                     toast(a, x.name + " можна встановити пізніше: Menu → «Встановити " + x.name + "»");
                 })
                 .show();
+        // на пульті OK має означати «Встановити», а не крайню ліву «Не пропонувати»
+        android.widget.Button yes = d0.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (yes != null) yes.post(yes::requestFocus);
     }
 
     static void install(Activity activity, Companion x) {
