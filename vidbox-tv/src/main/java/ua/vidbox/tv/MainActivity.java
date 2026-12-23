@@ -2,11 +2,11 @@ package ua.vidbox.tv;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -24,6 +24,7 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
@@ -31,30 +32,32 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 
-/** Головний екран: вкладки вгорі (Головна, Аніме, Бібліотека, Пошук, Налаштування) і вміст під ними. */
+/** Головний екран: вкладки вгорі й вміст під ними. */
 public class MainActivity extends Activity {
 
-    private static final String[] TABS = {"Головна", "Аніме", "Бібліотека", "Пошук", "Налаштування"};
+    private static final String[] TABS = {"Головна", "Фільми", "Серіали", "Аніме", "Пошук", "Налаштування"};
+    private static final int HOME = 0, SEARCH = 4;
 
-    private FrameLayout content;
+    private FrameLayout content, stage;
     private final List<TextView> tabs = new ArrayList<>();
-    private int tab = 0;
+    private int tab = HOME;
     private TextView clock;
 
     private Library lib;
-    private Week week;
-    private List<AnimeTitle> anime = new ArrayList<>();
-    private boolean loading, loadedOnce, needReload;
+    private String server;      // звідки цей список
+    private boolean loading, needReload;
     private final View[] pages = new View[TABS.length];
-
-    // герой на головній
-    private ImageView heroImg;
-    private TextView heroTitle, heroMeta, heroDesc;
-    private Runnable heroPending;
-    private ScrollView homeScroll;
+    private final String[] genre = new String[TABS.length];
     private boolean quiet;      // фокус переносимо самі — вкладки не перемикати
+
+    // афіша на головній
+    private ImageView heroImg;
+    private TextView heroTitle, heroFacts, heroDesc;
+    private Runnable heroPending;
+    private String heroId = "";
+    private final Map<String, String> descs = new HashMap<>();
+    private ScrollView homeScroll;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -68,12 +71,9 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
-        if (needsPassword()) {
-            showLock();
-        } else {
-            build();
-            load();
-        }
+        server = App.app.prefs.server();
+        build();
+        load();
         Updater.checkAndPrompt(this, false);
         Updater.showWhatsNewIfUpdated(this);
     }
@@ -81,26 +81,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        Ui.init(this);
-        if (needsPassword()) {
-            showLock();
-            return;
+        boolean forced = intent.getStringExtra("server") != null;
+        if (forced || !App.app.prefs.server().equals(server)) {      // вибрали іншу Хату — усе спочатку
+            setIntent(intent);
+            recreate();
         }
-        build();
-        load();
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        // повернулись до апки після «Додому» чи вимкнення ТВ — знову пароль
-        if (needsPassword() && !lockShown) showLock();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (lockShown) return;
         if (needReload) {
             needReload = false;
             load();
@@ -111,155 +101,54 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        needReload = loadedOnce;     // повернулись із плеєра — «Продовжити» могло змінитись
-    }
-
-    // ── пароль при кожному запуску ──
-    private boolean lockShown;
-
-    private boolean needsPassword() {
-        return App.app.prefs.auth() && App.app.prefs.token().isEmpty();
-    }
-
-    private void showLock() {
-        lockShown = true;
-        loading = false;
-        lib = null;
-        for (int i = 0; i < pages.length; i++) pages[i] = null;
-        FrameLayout root = new FrameLayout(this);
-        LinearLayout col = Ui.vbox(this);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.addView(col, Ui.frame(Ui.u(460), -2, Gravity.CENTER));
-
-        TextView logo = Ui.title(this, "▶_ VidBox", 40);
-        logo.setTextColor(Ui.pal.acc);
-        col.addView(logo);
-        TextView hint = Ui.text(this, "Введіть пароль VidBox", 18, Ui.pal.fg);
-        col.addView(hint, Ui.lin(-2, -2, 0, Ui.u(18), 0, 0));
-        TextView where = Ui.monoText(this, App.app.prefs.server().replace("http://", ""), 13, Ui.pal.mute);
-        col.addView(where, Ui.lin(-2, -2, 0, Ui.u(6), 0, Ui.u(22)));
-
-        EditText pw = new EditText(this);
-        pw.setSingleLine(true);
-        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        pw.setImeOptions(EditorInfo.IME_ACTION_GO);
-        pw.setHint("Пароль  (OK — клавіатура)");
-        pw.setTextColor(Ui.pal.fg);
-        pw.setHintTextColor(Ui.alpha(Ui.pal.mute, 0.7f));
-        pw.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.u(18));
-        pw.setGravity(Gravity.CENTER);
-        pw.setPadding(Ui.u(18), Ui.u(12), Ui.u(18), Ui.u(12));
-        pw.setBackground(Ui.states(Ui.outline(Ui.pal.bg3, Ui.pal.acc, 2, 12), Ui.outline(Ui.pal.bg2, Ui.pal.line, 1, 12)));
-        col.addView(pw, Ui.lin(-1, -2));
-
-        TextView status = Ui.text(this, "", 14, Ui.pal.mute);
-        status.setGravity(Gravity.CENTER);
-        col.addView(status, Ui.lin(-1, -2, 0, Ui.u(12), 0, 0));
-
-        LinearLayout btns = Ui.hbox(this);
-        btns.setGravity(Gravity.CENTER);
-        Ui.noClip(btns);
-        boolean[] busy = {false};
-        Runnable submit = () -> {
-            String p = pw.getText().toString();
-            if (busy[0] || p.isEmpty()) return;
-            busy[0] = true;
-            status.setTextColor(Ui.pal.mute);
-            status.setText("Перевіряю…");
-            String base = App.app.prefs.server();
-            App.bg(this, () -> Api.login(base, p), tok -> {
-                busy[0] = false;
-                if (tok.isEmpty()) {          // на ПК пароль вимкнули — більше не питаємо
-                    App.app.prefs.auth(false);
-                }
-                App.app.prefs.token(tok);
-                App.app.locked = false;
-                lockShown = false;
-                loadedOnce = false;
-                InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (im != null) im.hideSoftInputFromWindow(pw.getWindowToken(), 0);
-                build();
-                load();
-            }, err -> {
-                busy[0] = false;
-                pw.setText("");
-                status.setTextColor(0xFFFF7A6B);
-                status.setText(err.getMessage() == null ? "Не вдалося увійти" : err.getMessage());
-                pw.requestFocus();
-            });
-        };
-        pw.setOnEditorActionListener((v, id, e) -> {
-            boolean enter = e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER;
-            if (enter && e.getAction() != KeyEvent.ACTION_DOWN) return true;
-            if (id == EditorInfo.IME_ACTION_GO || id == EditorInfo.IME_ACTION_DONE || enter) {
-                submit.run();
-                return true;
-            }
-            return false;
-        });
-        btns.addView(Ui.button(this, "Увійти", v -> submit.run()), Ui.lin(-2, -2, 0, Ui.u(14), Ui.u(12), 0));
-        btns.addView(Ui.button(this, "Інший сервер", v -> openConnect()), Ui.lin(-2, -2, 0, Ui.u(14), 0, 0));
-        col.addView(btns);
-
-        setContentView(root);
-        pw.post(pw::requestFocus);
+        needReload = true;          // повернулись із плеєра — «Продовжити» могло змінитись
+        if (clock != null) clock.removeCallbacks(clockTick);
     }
 
     // ── каркас ──
     private void build() {
         FrameLayout root = new FrameLayout(this);
+        stage = heroStage();
+        root.addView(stage, Ui.frame(-1, Ui.u(400), Gravity.TOP));
         LinearLayout col = Ui.vbox(this);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout bar = Ui.hbox(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.u(44), Ui.u(14), Ui.u(44), Ui.u(6));
+        bar.setPadding(Ui.u(44), Ui.u(14), Ui.u(52), Ui.u(6));
         Ui.noClip(bar);
-        TextView logo = Ui.title(this, "▶_", 22);
-        logo.setTextColor(Ui.pal.acc);
-        bar.addView(logo, Ui.lin(-2, -2, 0, 0, Ui.u(6), 0));
-        TextView name = Ui.title(this, "VidBox", 22);
-        bar.addView(name, Ui.lin(-2, -2, 0, 0, Ui.u(26), 0));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher);
+        bar.addView(logo, Ui.lin(Ui.u(30), Ui.u(30), Ui.u(8), 0, Ui.u(16), 0));
         tabs.clear();
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
-            TextView t = Ui.text(this, TABS[i], 16, Ui.pal.mute);
-            t.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView t = Ui.button(this, TABS[i], v -> focusContent());
             t.setPadding(Ui.u(14), Ui.u(7), Ui.u(14), Ui.u(7));
-            t.setFocusable(true);
-            t.setClickable(true);
-            t.setBackground(Ui.states(Ui.round(Ui.pal.acc, 16), Ui.round(0, 16)));
-            t.setOnFocusChangeListener((v, has) -> {
-                if (quiet) return;
-                if (has && tab != idx) show(idx);
-                if (has && idx == 0 && homeScroll != null) homeScroll.smoothScrollTo(0, 0);
-            });
-            t.setOnClickListener(v -> focusContent());
             tabs.add(t);
             bar.addView(t, Ui.lin(-2, -2, 0, 0, Ui.u(4), 0));
         }
-        View spacer = new View(this);
-        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        clock = Ui.monoText(this, "", 15, Ui.pal.mute);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        clock = Ui.text(this, "", 15, Ui.pal.mute);
         bar.addView(clock);
         col.addView(bar, Ui.lin(-1, -2));
 
         content = new FrameLayout(this);
         col.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        for (int i = 0; i < pages.length; i++) pages[i] = null;
-        styleTabs(-1);
-        message("Завантажую бібліотеку…", false);
+        styleTabs();
+        message("Завантажую…", false);
     }
 
-    /** Поточна вкладка підсвічена ледь, вкладка у фокусі — кольором теми. */
-    private void styleTabs(int ignored) {
+    private void styleTabs() {
         for (int i = 0; i < tabs.size(); i++) {
-            TextView t = tabs.get(i);
-            int normal = i == tab ? Ui.pal.fg : Ui.pal.mute;
-            t.setTextColor(new android.content.res.ColorStateList(
-                    new int[][]{{android.R.attr.state_focused}, {}}, new int[]{Ui.pal.on, normal}));
-            t.setBackground(Ui.states(Ui.round(Ui.pal.acc, 16), Ui.round(i == tab ? Ui.alpha(Ui.pal.fg, 0.09f) : 0, 16)));
+            final int idx = i;
+            Ui.chosen(tabs.get(i), i == tab);
+            tabs.get(i).setOnFocusChangeListener((v, has) -> {
+                if (quiet || !has) return;
+                if (tab != idx) show(idx);
+                if (idx == HOME && homeScroll != null) homeScroll.smoothScrollTo(0, 0);
+            });
         }
     }
 
@@ -274,18 +163,24 @@ public class MainActivity extends Activity {
 
     private void message(String text, boolean withButtons) {
         content.removeAllViews();
+        stage.setVisibility(View.GONE);
         LinearLayout l = Ui.vbox(this);
         l.setGravity(Gravity.CENTER);
         TextView t = Ui.text(this, text, 18, Ui.pal.mute);
         t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.3f);
         l.addView(t, Ui.lin(Ui.u(700), -2));
         if (withButtons) {
             LinearLayout btns = Ui.hbox(this);
             btns.setGravity(Gravity.CENTER);
-            TextView again = Ui.button(this, "Спробувати ще", v -> load());
-            btns.addView(again, Ui.lin(-2, -2, 0, Ui.u(24), Ui.u(14), 0));
-            btns.addView(Ui.button(this, "Інший сервер", v -> openConnect()), Ui.lin(-2, -2, 0, Ui.u(24), 0, 0));
-            l.addView(btns);
+            TextView again = Ui.button(this, "Спробувати ще", v -> {
+                message("Завантажую…", false);
+                load();
+            });
+            btns.addView(again, Ui.lin(-2, -2, 0, 0, Ui.u(14), 0));
+            btns.addView(Ui.button(this, "Знайти Хату в мережі", v -> openConnect()));
+            l.addView(btns, Ui.lin(-1, -2, 0, Ui.u(24), 0, 0));
+            Ui.noClip(btns);
             again.post(again::requestFocus);
         }
         content.addView(l, new FrameLayout.LayoutParams(-1, -1));
@@ -300,92 +195,64 @@ public class MainActivity extends Activity {
         if (loading) return;
         loading = true;
         App.bg(this, () -> {
-            Library l = App.app.api.library();
-            Week w = null;
-            try {
-                w = App.app.api.week();
-            } catch (Exception ignored) {
-            }
-            List<AnimeTitle> a = new ArrayList<>();
-            try {
-                a = App.app.api.anime();
-            } catch (Exception ignored) {
-            }
-            return new Object[]{l, w, a};
-        }, r -> {
+            App.awaitPings();
+            return App.app.api.library();
+        }, l -> {
             loading = false;
-            Library l = (Library) r[0];
-            String theme = l.theme == null ? "arch" : l.theme;
-            String hataTheme = l.hataTheme == null ? "" : l.hataTheme;
-            boolean themeChanged = !theme.equals(App.app.prefs.theme())
-                    || !hataTheme.equals(App.app.prefs.raw().getString("hata_theme", ""));
-            App.app.prefs.theme(theme);
-            App.app.prefs.raw().edit().putString("hata_theme", hataTheme).apply();
+            App.app.cfg = l.cfg;
+            if (lib != null && lib.raw.equals(l.raw)) return;     // нічого не змінилось — екран не чіпаємо
+            boolean first = lib == null;
             lib = l;
-            App.app.lib = l;
-            App.app.remember(l.videos);
-            week = (Week) r[1];
-            //noinspection unchecked
-            anime = (List<AnimeTitle>) r[2];
-            if (themeChanged && Ui.Pal.byId(theme, hataTheme) != Ui.pal) {
-                recreate();      // тема на ПК змінилась — перемальовуємо в нових кольорах
-                return;
+            // що було у фокусі, туди й повернемось
+            View f = content.findFocus();
+            boolean inTabs = focusedTab() >= 0;
+            Object row = null;
+            String id = null;
+            if (f != null && f.getParent() instanceof Cards.TvRecycler) {
+                Cards.TvRecycler rv = (Cards.TvRecycler) f.getParent();
+                row = rv.getTag();
+                id = ((Cards.Holder) rv.getChildViewHolder(f)).item.id;
             }
-            boolean first = !loadedOnce;
-            loadedOnce = true;
-            int ft = focusedTab();
-            boolean inContent = ft < 0 && content.findFocus() != null;
-            if (first) {
-                for (int i = 0; i < pages.length; i++) pages[i] = null;
-            } else {
-                // повернулись із плеєра чи тайтлу: оновлюємо «Продовжити» й аніме, решту не чіпаємо
-                pages[0] = null;
-                pages[1] = null;
-                pages[4] = null;
-            }
-            if (first || tab == 0 || tab == 1 || tab == 4) {
-                show(tab);
-                if (first || inContent) focusContent();
-                else if (ft >= 0) tabs.get(ft).requestFocus();
-                else tabs.get(tab).requestFocus();
-            }
+            boolean typing = tab == SEARCH && !first;             // набраний запит не губимо
+            for (int i = 0; i < pages.length; i++) if (i != SEARCH || !typing) pages[i] = null;
+            if (typing) return;
+            show(tab);
+            if (inTabs && !first) return;
+            View back = row == null ? null : content.findViewWithTag(row);
+            if (!(back instanceof Cards.TvRecycler) || !Cards.focus((Cards.TvRecycler) back, id)) focusContent();
         }, e -> {
             loading = false;
-            if (e instanceof Api.AuthException) {
-                App.app.prefs.token("");
-                App.app.prefs.auth(true);
-                showLock();
-                return;
-            }
-            if (lib == null) message("Не вдалося з'єднатися з VidBox (" + App.app.prefs.server() + ").\n" + e.getMessage()
-                    + "\nПеревірте, що Хата увімкнена.", true);
+            if (lib == null) message("Кінотеатр не відповідає (" + App.app.prefs.server().replace("http://", "") + ").\n"
+                    + "Перевірте, що Хата ввімкнена, а кінотеатр увімкнено в її панелі, розділ «Кіно».", true);
+            else Nav.toast(this, "Хата не відповідає: список може бути застарілим");
         });
     }
 
     // ── вкладки ──
     private void show(int idx) {
         tab = idx;
-        styleTabs(focusedTab());
+        styleTabs();
         if (lib == null) return;
         View p = pages[idx];
         if (p == null) {
             switch (idx) {
-                case 0: p = homePage(); break;
-                case 1: p = animePage(); break;
-                case 2: p = libraryPage(); break;
-                case 3: p = searchPage(); break;
+                case HOME: p = homePage(); break;
+                case 1: p = listPage(idx, lib.films); break;
+                case 2: p = listPage(idx, lib.shows); break;
+                case 3: p = listPage(idx, lib.anime); break;
+                case SEARCH: p = searchPage(); break;
                 default: p = settingsPage(); break;
             }
             pages[idx] = p;
         }
-        if (content.findFocus() != null && idx < tabs.size()) {
+        stage.setVisibility(idx == HOME && !lib.all.isEmpty() ? View.VISIBLE : View.GONE);
+        if (content.findFocus() != null) {
             // інакше Android сам віддасть фокус першій вкладці й перемкне на «Головну»
             quiet = true;
             tabs.get(idx).requestFocus();
             quiet = false;
         }
         content.removeAllViews();
-        if (p.getParent() != null) ((ViewGroup) p.getParent()).removeView(p);
         content.addView(p, new FrameLayout.LayoutParams(-1, -1));
     }
 
@@ -398,6 +265,7 @@ public class MainActivity extends Activity {
         content.post(() -> {
             View first = firstFocusable(content);
             if (first != null) first.requestFocus();
+            else tabs.get(tab).requestFocus();
         });
     }
 
@@ -416,67 +284,64 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (lockShown) {
-            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-                if (e.getAction() == KeyEvent.ACTION_UP) finish();
-                return true;
-            }
-            return super.dispatchKeyEvent(e);
-        }
-        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) {
-            int ft = focusedTab();
-            if (ft < 0 && !tabs.isEmpty() && lib != null) {           // з вмісту — на вкладку
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && e.getAction() == KeyEvent.ACTION_DOWN && focusedTab() < 0) {
+            // угору зі сторінки — на її ж вкладку, а не на ту, що випадково опинилась над карткою
+            View f = getCurrentFocus(), to = f == null ? null : f.focusSearch(View.FOCUS_UP);
+            if (to instanceof TextView && tabs.contains(to)) {
                 tabs.get(tab).requestFocus();
                 return true;
             }
-            if (ft > 0) {                                            // з іншої вкладки — на головну
-                tabs.get(0).requestFocus();
-                return true;
-            }
-            finish();
+        }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN && focusedTab() >= 0) {
+            focusContent();          // з вкладки — на початок сторінки
             return true;
         }
-        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return true;
-        return super.dispatchKeyEvent(e);
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+        if (e.getAction() != KeyEvent.ACTION_UP) return true;
+        int ft = focusedTab();
+        if (ft < 0 && lib != null) tabs.get(tab).requestFocus();          // з вмісту — на вкладку
+        else if (ft > 0) tabs.get(HOME).requestFocus();                   // з іншої вкладки — на головну
+        else finish();
+        return true;
     }
 
     // ── Головна ──
-    private View homePage() {
-        LinearLayout page = Ui.vbox(this);
-        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
-
-        FrameLayout hero = new FrameLayout(this);
+    /** Тло афіші: широка картинка праворуч угорі, що розчиняється вліво й донизу. */
+    private FrameLayout heroStage() {
+        FrameLayout f = new FrameLayout(this);
         heroImg = new ImageView(this);
         heroImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.addView(heroImg, Ui.frame(Ui.u(560), -1, Gravity.END));
-        View fade = new View(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Ui.pal.bg, Ui.alpha(Ui.pal.bg, 0.85f), Ui.alpha(Ui.pal.bg, 0.0f)});
-        fade.setBackground(g);
-        hero.addView(fade, Ui.frame(Ui.u(560), -1, Gravity.END));
-        View fadeDown = new View(this);
-        fadeDown.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Ui.alpha(Ui.pal.bg, 0f), Ui.pal.bg}));
-        hero.addView(fadeDown, Ui.frame(-1, Ui.u(40), Gravity.BOTTOM));
+        f.addView(heroImg, Ui.frame(Ui.u(700), -1, Gravity.END));
+        View left = new View(this);
+        left.setBackground(Ui.fade(GradientDrawable.Orientation.LEFT_RIGHT, 1f, 0.55f, 0.1f));
+        f.addView(left, Ui.frame(Ui.u(701), -1, Gravity.END));
+        View down = new View(this);
+        down.setBackground(Ui.fade(GradientDrawable.Orientation.TOP_BOTTOM, 0.45f, 0.1f, 1f));
+        f.addView(down, new FrameLayout.LayoutParams(-1, -1));
+        return f;
+    }
+
+    private View homePage() {
+        if (lib.all.isEmpty()) return empty("Зала готова, фільмів ще немає.\nПокладіть відео в теки «Фільми», «Серіали» й «Аніме» на Хаті, і вони з'являться тут.");
+        LinearLayout page = Ui.vbox(this);
         LinearLayout info = Ui.vbox(this);
-        info.setPadding(Ui.u(52), Ui.u(12), 0, 0);
-        heroTitle = Ui.title(this, "", 30);
+        info.setPadding(Ui.u(52), Ui.u(16), 0, 0);
+        heroTitle = Ui.title(this, "", 34);
         heroTitle.setMaxLines(2);
-        heroTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        heroTitle.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(heroTitle, Ui.lin(Ui.u(560), -2));
-        heroMeta = Ui.monoText(this, "", 13, Ui.pal.acc2);
-        info.addView(heroMeta, Ui.lin(Ui.u(560), -2, 0, Ui.u(10), 0, 0));
-        heroDesc = Ui.text(this, "", 14, Ui.pal.mute);
+        heroFacts = Ui.text(this, "", 14, Ui.pal.acc2);
+        Ui.oneLine(heroFacts);
+        info.addView(heroFacts, Ui.lin(Ui.u(560), -2, 0, Ui.u(8), 0, 0));
+        heroDesc = Ui.text(this, "", 14, Ui.pal.fg);
         heroDesc.setMaxLines(3);
-        heroDesc.setLineSpacing(0, 1.15f);
-        heroDesc.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        info.addView(heroDesc, Ui.lin(Ui.u(500), -2, 0, Ui.u(10), 0, 0));
-        hero.addView(info, Ui.frame(-1, -1, Gravity.START));
-        page.addView(hero, Ui.lin(-1, Ui.u(170)));
+        heroDesc.setLineSpacing(0, 1.2f);
+        heroDesc.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(heroDesc, Ui.lin(Ui.u(520), -2, 0, Ui.u(8), 0, 0));
+        page.addView(info, Ui.lin(-1, Ui.u(184)));
 
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
-        sv.setFillViewport(true);
         homeScroll = sv;
         LinearLayout rows = Ui.vbox(this);
         Ui.noClip(rows);
@@ -484,235 +349,163 @@ public class MainActivity extends Activity {
         sv.addView(rows);
         page.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        Map<String, Video> byId = new HashMap<>();
-        for (Video v : lib.videos) byId.put(v.id, v);
-
-        // Продовжити перегляд
-        List<Video> cont = new ArrayList<>();
-        for (Video v : lib.videos) if (v.resumable(lib.resume)) cont.add(v);
-        Collections.sort(cont, (a, b) -> Double.compare(b.posAt, a.posAt));
-        addVideoRow(rows, "Продовжити перегляд", "", cut(cont, 20));
-
-        // Аніме, яке дивишся
-        List<AnimeTitle> watching = new ArrayList<>();
-        for (AnimeTitle t : anime) if (t.lastAt > 0 && t.watched < t.n && !t.contId.isEmpty()) watching.add(t);
-        Collections.sort(watching, (a, b) -> Double.compare(b.lastAt, a.lastAt));
-        if (!watching.isEmpty()) {
-            List<Cards.Item> items = new ArrayList<>();
-            for (AnimeTitle t : cut(watching, 20)) items.add(Nav.anime(this, t, () -> hero(t)));
-            for (int i = 0; i < items.size(); i++) {
-                AnimeTitle t = watching.get(i);
-                items.get(i).click = () -> Nav.playAnimeCont(this, t);
-                items.get(i).menu = () -> Nav.openAnime(this, t.sid);
-            }
-            rows.addView(Cards.header(this, "Аніме: наступна серія", "OK — дивитися, Menu — тайтл"));
-            rows.addView(Cards.row(this, items, 118));
-        }
-
-        // Підбірка тижня
-        if (week != null) {
-            for (Week.Section s : week.sections) {
-                List<Video> vs = new ArrayList<>();
-                for (String id : s.ids) {
-                    Video v = byId.get(id);
-                    if (v != null) vs.add(v);
-                }
-                addVideoRow(rows, s.title, s.sub, vs);
-            }
-        }
-
-        List<Video> recent = new ArrayList<>(lib.videos);
-        Collections.sort(recent, (a, b) -> Double.compare(b.added, a.added));
-        addVideoRow(rows, "Нещодавно додані", "", cut(recent, 24));
-
-        List<Video> best = new ArrayList<>(lib.videos);
-        Collections.sort(best, (a, b) -> Double.compare(b.score, a.score));
-        addVideoRow(rows, "Найкраще за рейтингом", "", cut(best, 24));
-
-        if (rows.getChildCount() == 0) {
-            TextView t = Ui.text(this, "Бібліотека порожня. Додайте папки з відео в налаштуваннях VidBox на Хаті.", 17, Ui.pal.mute);
-            t.setPadding(Ui.u(52), Ui.u(30), Ui.u(52), 0);
-            rows.addView(t);
-        }
-        // герой на старті — перше, що є
-        if (!cont.isEmpty()) hero(cont.get(0));
-        else if (!watching.isEmpty()) hero(watching.get(0));
-        else if (!recent.isEmpty()) hero(recent.get(0));
+        List<Title> cont = new ArrayList<>(), unseen = new ArrayList<>();
+        for (Title t : lib.all) if (t.started()) cont.add(t);
+        for (Title t : lib.films) if (!t.done && t.pos == 0) unseen.add(t);
+        Comparator<Title> recent = (a, b) -> Double.compare(b.at, a.at), added = (a, b) -> Double.compare(b.added, a.added);
+        cont = top(cont, recent);
+        List<Title> fresh = top(lib.all, added);
+        addRow(rows, "Продовжити перегляд", cont, true);
+        addRow(rows, "Нещодавно додане", fresh, false);
+        addRow(rows, "Фільми, яких ще не бачили", top(unseen, (a, b) -> Double.compare(b.rating, a.rating)), false);
+        addRow(rows, "Серіали", top(lib.shows, recent.thenComparing(added)), false);
+        addRow(rows, "Аніме", top(lib.anime, recent.thenComparing(added)), false);
+        heroId = "";
+        hero(cont.isEmpty() ? fresh.get(0) : cont.get(0), 0);
         return page;
     }
 
-    private void addVideoRow(LinearLayout rows, String title, String sub, List<Video> vs) {
-        if (vs.isEmpty()) return;
+    private static List<Title> top(List<Title> l, Comparator<Title> c) {
+        List<Title> s = new ArrayList<>(l);
+        Collections.sort(s, c);
+        return s.subList(0, Math.min(24, s.size()));
+    }
+
+    private void addRow(LinearLayout rows, String name, List<Title> list, boolean wide) {
+        if (list.isEmpty()) return;
+        View head = Cards.header(this, name, "");
         List<Cards.Item> items = new ArrayList<>();
-        for (Video v : vs) items.add(Nav.video(this, v, vs, () -> hero(v)));
-        rows.addView(Cards.header(this, title, sub));
-        rows.addView(Cards.row(this, items, 196));
+        for (Title t : list) {
+            Runnable focus = () -> {
+                hero(t, 140);
+                homeScroll.post(() -> homeScroll.smoothScrollTo(0, head.getTop()));     // заголовок рядка завжди видно
+            };
+            items.add(wide ? Nav.resume(this, t, focus) : Nav.poster(this, t, focus));
+        }
+        rows.addView(head);
+        Cards.TvRecycler rv = Cards.row(this, items, wide ? 208 : 112);
+        rv.setTag(name);
+        rows.addView(rv);
     }
 
-    private static <T> List<T> cut(List<T> l, int n) {
-        return l.size() > n ? new ArrayList<>(l.subList(0, n)) : l;
-    }
-
-    private void hero(Object o) {
-        if (heroTitle == null) return;
+    private void hero(Title t, int delayMs) {
         if (heroPending != null) heroTitle.removeCallbacks(heroPending);
+        if (t.id.equals(heroId)) return;
         heroPending = () -> {
-            if (o instanceof Video) {
-                Video v = (Video) o;
-                heroTitle.setText(v.title);
-                StringBuilder m = new StringBuilder();
-                if (v.dur > 0) m.append(Ui.dur(v.dur));
-                if (!v.res().isEmpty()) m.append("  ·  ").append(v.res());
-                if (v.score > 0) m.append("  ·  ★ ").append(Math.round(v.score));
-                if (v.views > 0) m.append("  ·  переглядів ").append(v.views);
-                heroMeta.setText(m.toString());
-                String d = v.shortFolder();
-                if (v.resumable(true)) d = "Зупинились на " + Ui.dur(v.pos) + " з " + Ui.dur(v.dur) + (d.isEmpty() ? "" : "\n" + d);
-                heroDesc.setText(d);
-                int n = lib != null ? lib.spriteN : 20;
-                String img = v.sprite > 0 ? App.app.api.frameUrl(v, n / 3) : v.thumb > 0 ? App.app.api.thumbUrl(v) : "";
-                App.app.img.load(heroImg, img, Ui.u(560), Ui.u(170));
-            } else if (o instanceof AnimeTitle) {
-                AnimeTitle t = (AnimeTitle) o;
-                heroTitle.setText(t.title);
-                StringBuilder m = new StringBuilder(Ui.eps(t.n));
-                if (t.watched > 0) m.append("  ·  переглянуто ").append(t.watched);
-                if (t.ai > 0) m.append("  ·  субтитри ШІ: ").append(t.ai);
-                heroMeta.setText(m.toString());
-                heroDesc.setText(t.contEp > 0 ? "Далі: серія " + t.contEp + (t.contPos > 15 ? " з " + Ui.dur(t.contPos) : "") : "");
-                App.app.img.load(heroImg, t.cover, Ui.u(560), Ui.u(170));
-            }
+            heroId = t.id;
+            heroTitle.setText(t.title);
+            heroFacts.setText(t.facts());
+            String d = descs.get(t.id);
+            heroDesc.setText(d == null ? "" : d);
+            App.app.img.load(heroImg, t.wideUrl(), Ui.u(700), Ui.u(400));
+            if (d == null) App.bg(this, () -> App.app.api.title(t.id), full -> {
+                if (!full.desc.isEmpty()) descs.put(t.id, full.desc);     // порожній опис ще може з'явитись
+                if (t.id.equals(heroId)) heroDesc.setText(full.desc);
+            }, e -> {
+            });
         };
-        heroTitle.postDelayed(heroPending, 90);
+        if (delayMs == 0) heroPending.run();
+        else heroTitle.postDelayed(heroPending, delayMs);
     }
 
-    // ── Аніме ──
-    private View animePage() {
-        LinearLayout page = Ui.vbox(this);
-        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
-        if (anime.isEmpty()) {
-            TextView t = Ui.text(this, "Аніме ще немає. Папку з аніме вказують у налаштуваннях VidBox на Хаті.", 17, Ui.pal.mute);
-            t.setPadding(Ui.u(52), Ui.u(30), Ui.u(52), 0);
-            page.addView(t);
-            return page;
+    private View empty(String s) {
+        TextView t = Ui.text(this, s, 18, Ui.pal.mute);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.3f);
+        return t;
+    }
+
+    // ── Фільми, Серіали, Аніме ──
+    private static final String[] SORTS = {"new", "name", "year", "rate"};
+    private static final String[] SORT_NAMES = {"Нещодавно додані", "За назвою", "За роком", "За оцінкою"};
+
+    private static Comparator<Title> order(String sort) {
+        switch (sort) {
+            case "name": return Models.BY_NAME;
+            case "year": return ((Comparator<Title>) (a, b) -> b.year - a.year).thenComparing(Models.BY_NAME);
+            case "rate": return ((Comparator<Title>) (a, b) -> Double.compare(b.rating, a.rating)).thenComparing(Models.BY_NAME);
+            default: return (a, b) -> Double.compare(b.added, a.added);
         }
-        page.addView(Cards.header(this, "Аніме", anime.size() + " тайтлів · Menu — продовжити одразу"));
-        List<Cards.Item> items = new ArrayList<>();
-        for (AnimeTitle t : anime) items.add(Nav.anime(this, t, null));
-        page.addView(Cards.grid(this, items, 126, 6), new LinearLayout.LayoutParams(-1, 0, 1));
-        return page;
     }
 
-    // ── Бібліотека ──
-    private static final String[][] SORTS = {
-            {"added", "Спершу нові"}, {"score", "За рейтингом"}, {"name", "За назвою"}, {"last", "Нещодавно переглянуті"},
-            {"views", "Найчастіше дивляться"}, {"dur", "Спершу довгі"}, {"size", "Спершу великі"}, {"random", "Випадково"},
-    };
-
-    private View libraryPage() {
+    private View listPage(int idx, List<Title> all) {
+        if (all.isEmpty()) return empty(TABS[idx] + ": тут ще порожньо.\n" + (idx == 1 ? "Покладіть відео в теку «Фільми» на Хаті."
+                : "Зробіть окрему теку всередині «" + TABS[idx] + "» на Хаті й покладіть туди серії."));
         LinearLayout page = Ui.vbox(this);
-        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
         LinearLayout ctl = Ui.hbox(this);
         ctl.setGravity(Gravity.CENTER_VERTICAL);
         ctl.setPadding(Ui.u(52), Ui.u(10), Ui.u(52), Ui.u(4));
         Ui.noClip(ctl);
-        TextView sortBtn = Ui.button(this, "", null);
-        TextView folderBtn = Ui.button(this, "", null);
-        TextView count = Ui.monoText(this, "", 13, Ui.pal.mute);
+        TextView sortBtn = Ui.button(this, "", null), genreBtn = Ui.button(this, "", null);
+        TextView count = Ui.text(this, "", 14, Ui.pal.mute);
         ctl.addView(sortBtn);
-        ctl.addView(folderBtn, Ui.lin(-2, -2, Ui.u(12), 0, Ui.u(20), 0));
+        ctl.addView(genreBtn, Ui.lin(-2, -2, Ui.u(12), 0, Ui.u(20), 0));
         ctl.addView(count);
         page.addView(ctl);
-
-        Cards.TvRecycler grid = Cards.grid(this, new ArrayList<>(), 200, 4);
+        Cards.TvRecycler grid = posterGrid();
+        grid.setTag("grid" + idx);
         page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        Runnable refresh = new Runnable() {
-            @Override
-            public void run() {
-                String sort = App.app.prefs.libSort(), folder = App.app.prefs.libFolder();
-                if (!folder.isEmpty() && !lib.folders.contains(folder)) folder = "";
-                String sortName = SORTS[0][1];
-                for (String[] s : SORTS) if (s[0].equals(sort)) sortName = s[1];
-                sortBtn.setText("⇅  " + sortName);
-                folderBtn.setText("▤  " + (folder.isEmpty() ? "Усі папки" : lastPart(folder)));
-                List<Video> vs = new ArrayList<>();
-                for (Video v : lib.videos) if (folder.isEmpty() || v.folder.equals(folder) || v.folder.startsWith(folder)) vs.add(v);
-                sortVideos(vs, sort);
-                count.setText(vs.size() + " відео");
-                List<Cards.Item> items = new ArrayList<>();
-                for (Video v : vs) items.add(Nav.video(MainActivity.this, v, vs, null));
-                ((Cards.Adapter) grid.getAdapter()).set(items);
-                grid.scrollToPosition(0);
-            }
+        Map<String, Integer> freq = new HashMap<>();
+        for (Title t : all) for (String g : t.genres) freq.put(g, (freq.containsKey(g) ? freq.get(g) : 0) + 1);
+        List<String> genres = new ArrayList<>(freq.keySet());
+        Collections.sort(genres, (a, b) -> freq.get(b) - freq.get(a));
+        genreBtn.setVisibility(genres.size() > 1 ? View.VISIBLE : View.GONE);
+        genres.add(0, "Усі жанри");
+        if (genre[idx] != null && !genres.contains(genre[idx])) genre[idx] = null;
+
+        Runnable refresh = () -> {
+            String sort = App.app.prefs.sort();
+            sortBtn.setText(SORT_NAMES[Math.max(0, Arrays.asList(SORTS).indexOf(sort))]);
+            genreBtn.setText(genre[idx] == null ? genres.get(0) : genre[idx]);
+            List<Title> list = new ArrayList<>();
+            for (Title t : all) if (genre[idx] == null || t.genres.contains(genre[idx])) list.add(t);
+            Collections.sort(list, order(sort));
+            count.setText(String.valueOf(list.size()));
+            fill(grid, list);
         };
-        sortBtn.setOnClickListener(v -> {
-            String[] names = new String[SORTS.length];
-            for (int i = 0; i < SORTS.length; i++) names[i] = SORTS[i][1];
-            Nav.dialog(this).setTitle("Сортування").setItems(names, (d, w) -> {
-                App.app.prefs.libSort(SORTS[w][0]);
-                refresh.run();
-            }).show();
-        });
-        folderBtn.setOnClickListener(v -> {
-            List<String> names = new ArrayList<>();
-            names.add("Усі папки");
-            for (String f : lib.folders) names.add(f);
-            Nav.dialog(this).setTitle("Папка").setItems(names.toArray(new String[0]), (d, w) -> {
-                App.app.prefs.libFolder(w == 0 ? "" : lib.folders.get(w - 1));
-                refresh.run();
-            }).show();
-        });
+        sortBtn.setOnClickListener(v -> Nav.dialog(this).setTitle("Порядок").setItems(SORT_NAMES, (d, w) -> {
+            App.app.prefs.sort(SORTS[w]);
+            for (int i = 1; i <= 3; i++) if (i != idx) pages[i] = null;       // порядок спільний для всіх списків
+            refresh.run();
+        }).show());
+        genreBtn.setOnClickListener(v -> Nav.dialog(this).setTitle("Жанр").setItems(genres.toArray(new String[0]), (d, w) -> {
+            genre[idx] = w == 0 ? null : genres.get(w);
+            refresh.run();
+        }).show());
         refresh.run();
         return page;
     }
 
-    private static String lastPart(String f) {
-        f = f.replace('\\', '/');
-        while (f.endsWith("/")) f = f.substring(0, f.length() - 1);
-        int i = f.lastIndexOf('/');
-        return i >= 0 ? f.substring(i + 1) : f;
+    private Cards.TvRecycler posterGrid() {
+        return Cards.grid(this, new ArrayList<>(), 108, 7);
     }
 
-    private static void sortVideos(List<Video> vs, String sort) {
-        Comparator<Video> c;
-        switch (sort) {
-            case "score": c = (a, b) -> Double.compare(b.score, a.score); break;
-            case "name": c = Models.BY_NAME; break;
-            case "last": c = (a, b) -> Double.compare(b.last, a.last); break;
-            case "views": c = (a, b) -> Integer.compare(b.views, a.views); break;
-            case "dur": c = (a, b) -> Double.compare(b.dur, a.dur); break;
-            case "size": c = (a, b) -> Long.compare(b.size, a.size); break;
-            case "random":
-                Collections.shuffle(vs, new Random());
-                return;
-            default: c = (a, b) -> Double.compare(b.added, a.added); break;
-        }
-        Collections.sort(vs, (a, b) -> {
-            int r = c.compare(a, b);
-            return r != 0 ? r : Models.BY_NAME.compare(a, b);
-        });
+    private void fill(Cards.TvRecycler grid, List<Title> list) {
+        List<Cards.Item> items = new ArrayList<>();
+        for (Title t : list) items.add(Nav.poster(this, t, null));
+        ((Cards.Adapter) grid.getAdapter()).set(items);
+        grid.scrollToPosition(0);
     }
 
     // ── Пошук ──
     private View searchPage() {
         LinearLayout page = Ui.vbox(this);
-        // сторінка обрізає прокручуваний вміст, інакше ряди заїжджають на верх
         EditText q = new EditText(this);
         q.setSingleLine(true);
-        q.setHint("Назва відео чи аніме…  (OK — клавіатура)");
+        q.setHint("Назва, актор, жанр або рік  (OK — клавіатура)");
         q.setTextColor(Ui.pal.fg);
         q.setHintTextColor(Ui.alpha(Ui.pal.mute, 0.7f));
         q.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.u(18));
         q.setInputType(InputType.TYPE_CLASS_TEXT);
-        q.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        q.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         q.setPadding(Ui.u(18), Ui.u(11), Ui.u(18), Ui.u(11));
         q.setBackground(Ui.states(Ui.outline(Ui.pal.bg3, Ui.pal.acc, 2, 12), Ui.outline(Ui.pal.bg2, Ui.pal.line, 1, 12)));
         page.addView(q, Ui.lin(-1, -2, Ui.u(52), Ui.u(12), Ui.u(52), Ui.u(4)));
-        TextView count = Ui.monoText(this, "", 13, Ui.pal.mute);
+        TextView count = Ui.text(this, "", 14, Ui.pal.mute);
         count.setPadding(Ui.u(56), Ui.u(6), 0, 0);
         page.addView(count);
-        Cards.TvRecycler grid = Cards.grid(this, new ArrayList<>(), 200, 4);
+        Cards.TvRecycler grid = posterGrid();
         page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
 
         q.setOnEditorActionListener((v, id, e) -> {
@@ -740,35 +533,28 @@ public class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                String needle = norm(s.toString());
-                List<Cards.Item> items = new ArrayList<>();
-                if (needle.length() >= 2) {
-                    for (AnimeTitle t : anime) {
-                        if (norm(t.title + " " + android.text.TextUtils.join(" ", t.alt)).contains(needle)) {
-                            Cards.Item it = Nav.anime(MainActivity.this, t, null);
-                            it.poster = false;
-                            it.sub = "аніме · " + it.sub;
-                            items.add(it);
-                        }
-                    }
-                    List<Video> vs = new ArrayList<>();
-                    for (Video v : lib.videos) {
-                        if (norm(v.title + " " + v.file + " " + v.shortFolder()).contains(needle)) vs.add(v);
-                    }
-                    Collections.sort(vs, (x, y) -> Double.compare(y.score, x.score));
-                    for (Video v : vs) items.add(Nav.video(MainActivity.this, v, vs, null));
-                    count.setText(items.isEmpty() ? "Нічого не знайдено" : "Знайдено: " + items.size());
-                } else {
-                    count.setText("");
-                }
-                ((Cards.Adapter) grid.getAdapter()).set(items);
+                String text = flat(s.toString());
+                List<Title> hit = new ArrayList<>();
+                if (!text.isEmpty()) for (Title t : lib.all) if (matches(t, text)) hit.add(t);
+                Collections.sort(hit, (a, b) -> {
+                    int c = Boolean.compare(flat(b.title).startsWith(text), flat(a.title).startsWith(text));
+                    return c != 0 ? c : Models.BY_NAME.compare(a, b);
+                });
+                count.setText(text.isEmpty() ? "" : hit.isEmpty() ? "Нічого не знайшлося. Спробуйте коротше або оригінальну назву." : "Знайдено: " + hit.size());
+                fill(grid, hit);
             }
         });
         return page;
     }
 
-    private static String norm(String s) {
-        return s.toLowerCase(Locale.ROOT).replace('ё', 'е').replace('_', ' ').replace('.', ' ');
+    private static boolean matches(Title t, String text) {
+        String hay = flat(t.title + " " + t.find + " " + TextUtils.join(" ", t.genres) + " " + t.year);
+        for (String w : text.split(" ")) if (!hay.contains(w)) return false;
+        return true;
+    }
+
+    private static String flat(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[’'ʼ`]", "").replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
     }
 
     // ── Налаштування ──
@@ -781,10 +567,6 @@ public class MainActivity extends Activity {
         sv.addView(l);
         Prefs p = App.app.prefs;
 
-        TextView srv = new TextView(this);
-        srv.setText(p.server().replace("http://", ""));
-        addSetting(l, "VidBox", srv, v -> openConnect());
-
         String[][] q = {{"auto", "Авто"}, {"orig", "Оригінал"}, {"1080", "1080p"}, {"720", "720p"}, {"480", "480p"}};
         TextView qv = new TextView(this);
         Runnable qShow = () -> {
@@ -792,25 +574,24 @@ public class MainActivity extends Activity {
         };
         qShow.run();
         addSetting(l, "Якість відео", qv, v -> {
-            String[] names = {"Авто — оригінал, а що телевізор не тягне, Хата перекодує",
-                    "Оригінал — завжди сам файл", "1080p — перекодування на Хаті", "720p — перекодування на Хаті",
-                    "480p — перекодування на Хаті"};
+            String[] names = {"Авто: оригінал, а що телевізор не тягне, Хата перекодує",
+                    "Оригінал: завжди сам файл", "1080p через Хату", "720p через Хату", "480p через Хату"};
             Nav.dialog(this).setTitle("Якість відео").setItems(names, (d, w) -> {
                 p.quality(q[w][0]);
                 qShow.run();
             }).show();
         });
 
-        TextView sv1 = new TextView(this);
-        sv1.setText(p.subsOff() ? "Вимкнені" : "Увімкнені (українські — першими)");
-        addSetting(l, "Субтитри", sv1, v -> {
+        TextView sub = new TextView(this);
+        sub.setText(p.subsOff() ? "Вимкнені" : "Увімкнені (українські першими)");
+        addSetting(l, "Субтитри", sub, v -> {
             p.subsOff(!p.subsOff());
-            sv1.setText(p.subsOff() ? "Вимкнені" : "Увімкнені (українські — першими)");
+            sub.setText(p.subsOff() ? "Вимкнені" : "Увімкнені (українські першими)");
         });
 
         String[] sizes = {"Звичайні", "Великі", "Дуже великі"};
         TextView sz = new TextView(this);
-        sz.setText(sizes[Math.max(0, Math.min(2, p.subsSize()))]);
+        sz.setText(sizes[p.subsSize()]);
         addSetting(l, "Розмір субтитрів", sz, v -> {
             p.subsSize((p.subsSize() + 1) % 3);
             sz.setText(sizes[p.subsSize()]);
@@ -826,21 +607,21 @@ public class MainActivity extends Activity {
             st.setText(p.seekStep() + " с");
         });
 
-        TextView rs = new TextView(this);
-        rs.setText(lib.videos.size() + " відео");
-        addSetting(l, "Пересканувати папки на Хаті", rs, v -> App.bg(this, () -> App.app.api.post("/api/rescan", null),
-                ok -> Nav.toast(this, "Хата пересканує папки. Нові відео з'являться за хвилину."),
-                e -> Nav.toast(this, "Не вдалося: " + e.getMessage())));
+        TextView srv = new TextView(this);
+        srv.setText(p.server().replace("http://", ""));
+        addSetting(l, "Адреса Хати", srv, v -> openConnect());
 
         TextView ver = new TextView(this);
         String avail = Updater.availableName(this);
         ver.setText(Updater.currentName(this) + (avail != null ? "  →  є " + avail : ""));
-        addSetting(l, "Версія апки (OK — перевірити оновлення)", ver, v -> Updater.checkAndPrompt(this, true));
+        addSetting(l, "Версія (OK — перевірити оновлення)", ver, v -> Updater.checkAndPrompt(this, true));
 
         TextView help = Ui.text(this, "Пульт у плеєрі:  OK — пауза  ·  ◀ ▶ — перемотка (утримуйте, щоб швидше)  ·  "
-                + "▲ — інфо  ·  ▼ або Menu — субтитри, звук, якість  ·  0–9 — перейти на 0–90 %  ·  Back — вийти", 13, Ui.pal.mute);
+                + "▲ — інфо  ·  ▼ або Menu — субтитри, звук, якість  ·  0–9 — перейти на 0–90 %  ·  Back — вийти\n"
+                + "Постери, описи й теки налаштовуються на сайті кінотеатру.\n\n"
+                + "Описи фільмів і серіалів: TMDB, аніме: AniList. This product uses the TMDB API but is not endorsed or certified by TMDB.", 13, Ui.pal.mute);
         help.setLineSpacing(0, 1.25f);
-        l.addView(help, Ui.lin(-1, -2, 0, Ui.u(20), 0, 0));
+        l.addView(help, Ui.lin(-1, -2, 0, Ui.u(14), 0, 0));
         return sv;
     }
 

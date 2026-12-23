@@ -22,18 +22,17 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Картки відео й тайтлів, рядки й сітки, якими зручно ходити пультом. */
+/** Картки фільмів і серій, рядки й сітки, якими зручно ходити пультом. */
 final class Cards {
     private Cards() {
     }
 
-    /** Що показує картка. Один тип і для відео, і для тайтлів аніме. */
+    /** Що показує картка: постер (poster) або широкий кадр. id — щоб повернути фокус після оновлення. */
     static final class Item {
-        String title = "", sub = "", image = "", badge = "";
+        String id = "", title = "", sub = "", image = "", badge = "";
         float progress;
         boolean poster, done;
         int hue = 200;
-        Object data;
         Runnable click, menu, focus;
     }
 
@@ -76,6 +75,24 @@ final class Cards {
         }
     }
 
+    /** Поставити фокус на картку з цим id (прокрутити, якщо вона за краєм). false — такої немає. */
+    static boolean focus(TvRecycler rv, String id) {
+        int at = ((Adapter) rv.getAdapter()).indexOf(id);
+        if (at < 0) return false;
+        rv.scrollToPosition(at);
+        focusAt(rv, at, 10);
+        return true;
+    }
+
+    /** Картка з'являється лише після розкладки, тож пробуємо кілька разів. */
+    private static void focusAt(TvRecycler rv, int at, int tries) {
+        rv.postDelayed(() -> {
+            View v = rv.getLayoutManager().findViewByPosition(at);
+            if (v != null) v.requestFocus();
+            else if (tries > 0) focusAt(rv, at, tries - 1);
+        }, 30);
+    }
+
     static TvRecycler row(Context c, List<Item> items, float width) {
         TvRecycler rv = new TvRecycler(c);
         rv.setLayoutManager(new LinearLayoutManager(c, LinearLayoutManager.HORIZONTAL, false));
@@ -100,6 +117,11 @@ final class Cards {
         Adapter(List<Item> items, float width) {
             this.items = new ArrayList<>(items);
             this.width = width;
+        }
+
+        int indexOf(String id) {
+            for (int i = 0; i < items.size(); i++) if (items.get(i).id.equals(id)) return i;
+            return -1;
         }
 
         void set(List<Item> list) {
@@ -146,7 +168,7 @@ final class Cards {
             box.setClickable(true);
             Ui.noClip(box);
             w = Ui.u(width);
-            h = poster ? Math.round(w * 1.45f) : Math.round(w * 9f / 16f);
+            h = poster ? Math.round(w * 1.5f) : Math.round(w * 9f / 16f);
             int gap = Ui.u(8);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(w + gap * 2, -2);
             box.setLayoutParams(lp);
@@ -172,7 +194,7 @@ final class Cards {
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             frame.addView(img, Ui.frame(-1, -1, Gravity.CENTER));
 
-            badge = Ui.monoText(c, "", 11, 0xFFFFFFFF);
+            badge = Ui.text(c, "", 11, 0xFFFFFFFF);
             badge.setBackground(Ui.round(0xB0000000, 5));
             badge.setPadding(Ui.u(6), Ui.u(3), Ui.u(6), Ui.u(3));
             FrameLayout.LayoutParams bp = Ui.frame(-2, -2, Gravity.END | Gravity.BOTTOM);
@@ -199,9 +221,7 @@ final class Cards {
             box.addView(frame, new LinearLayout.LayoutParams(w, h));
 
             title = Ui.text(c, "", 14, Ui.pal.fg);
-            title.setMaxLines(2);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            title.setLineSpacing(0, 1.1f);
+            Ui.oneLine(title);
             box.addView(title, Ui.lin(w, -2, 0, Ui.u(8), 0, 0));
             sub = Ui.text(c, "", 12, Ui.pal.mute);
             Ui.oneLine(sub);

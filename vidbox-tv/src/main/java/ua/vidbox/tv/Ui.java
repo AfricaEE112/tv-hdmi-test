@@ -2,6 +2,7 @@ package ua.vidbox.tv;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -29,73 +30,33 @@ final class Ui {
     }
 
     static float unit = 1f;
-    static Typeface display = Typeface.DEFAULT_BOLD, mono = Typeface.MONOSPACE, monoBold = Typeface.MONOSPACE;
-    static Pal pal = Pal.byId("arch", "");
+    static Typeface display = Typeface.DEFAULT_BOLD;
+    static final Pal pal = new Pal();
     private static boolean fontsLoaded;
 
     static void init(Activity a) {
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         int w = Math.max(dm.widthPixels, dm.heightPixels);
         unit = w / 960f;
+        // без непрозорого тла вікна старі кадри лишаються під новими
+        a.getWindow().setBackgroundDrawable(new ColorDrawable(pal.bg));
         if (!fontsLoaded) {
             fontsLoaded = true;
             try {
                 display = Typeface.createFromAsset(a.getAssets(), "inter_display_extrabold.otf");
-                mono = Typeface.createFromAsset(a.getAssets(), "dejavu_mono.ttf");
-                monoBold = Typeface.createFromAsset(a.getAssets(), "dejavu_mono_bold.ttf");
             } catch (Throwable ignored) {
             }
         }
-        pal = Pal.byId(App.app.prefs.theme(), App.app.prefs.raw().getString("hata_theme", ""));
     }
 
     static int u(float x) {
         return Math.round(x * unit);
     }
 
-    // ── палітра: ті самі теми, що на сайті VidBox ──
+    /** Кольори кінотеатру, ті самі, що на його сайті: оксамит темної зали. */
     static final class Pal {
-        final String id;
-        final int bg, bg2, bg3, line, fg, mute, acc, acc2, on;
-
-        Pal(String id, int bg, int bg2, int bg3, int line, int fg, int mute, int acc, int acc2, int on) {
-            this.id = id;
-            this.bg = 0xFF000000 | bg;
-            this.bg2 = 0xFF000000 | bg2;
-            this.bg3 = 0xFF000000 | bg3;
-            this.line = 0xFF000000 | line;
-            this.fg = 0xFF000000 | fg;
-            this.mute = 0xFF000000 | mute;
-            this.acc = 0xFF000000 | acc;
-            this.acc2 = 0xFF000000 | acc2;
-            this.on = 0xFF000000 | on;
-        }
-
-        static final Pal[] ALL = {
-                new Pal("arch", 0x0c0f14, 0x141922, 0x1c2330, 0x2a3344, 0xe1e6ef, 0x8590a3, 0x1793d1, 0x56c5f2, 0x031018),
-                new Pal("tokyo", 0x16161e, 0x1a1b26, 0x24283b, 0x2f3549, 0xc0caf5, 0x7a83a8, 0x7aa2f7, 0xbb9af7, 0x11131c),
-                new Pal("catppuccin", 0x11111b, 0x1e1e2e, 0x313244, 0x45475a, 0xcdd6f4, 0x9399b2, 0xcba6f7, 0x89b4fa, 0x1e1e2e),
-                new Pal("dracula", 0x1e1f29, 0x282a36, 0x343746, 0x44475a, 0xf8f8f2, 0x9ea4c8, 0xbd93f9, 0xff79c6, 0x21222c),
-                new Pal("gruvbox", 0x1d2021, 0x282828, 0x3c3836, 0x504945, 0xebdbb2, 0xa89984, 0xfe8019, 0xb8bb26, 0x1d2021),
-                new Pal("cinema", 0x070b14, 0x0e1524, 0x18223a, 0x24324f, 0xe8eef8, 0x8b9ab5, 0x2ea8ff, 0x8a6bff, 0x03111f),
-                new Pal("nord", 0x21262f, 0x2b313c, 0x363e4c, 0x454e60, 0xeceff4, 0x9aa5b9, 0x88c0d0, 0xb48ead, 0x1b222c),
-                new Pal("sweet", 0x100e1a, 0x1a1729, 0x272239, 0x3a3354, 0xf5f1ff, 0xa69fc6, 0xff4fd8, 0x38d9f5, 0x24061f),
-                new Pal("exodia", 0x09060f, 0x130e1e, 0x1e162f, 0x30254a, 0xefe9ff, 0xa395c8, 0xb56bff, 0x46f59a, 0x14061f),
-                new Pal("projector", 0x0f1420, 0x161d2b, 0x1f2839, 0x2c3649, 0xede6d8, 0x8f99aa, 0xf2b544, 0xff7a59, 0x1c1508),
-                new Pal("chai", 0x161511, 0x1d1b16, 0x28251e, 0x4d473d, 0xece4d2, 0xa39a86, 0x7cc6b1, 0xe3c16f, 0x14130f),
-                new Pal("nich", 0x181825, 0x1e1e2e, 0x313244, 0x45475a, 0xcdd6f4, 0xa6adc8, 0x89b4fa, 0xcba6f7, 0x11111b),
-                new Pal("lain", 0x16181e, 0x1c1e25, 0x272a33, 0x4a5062, 0xdfe3ee, 0x9aa1b4, 0xb4c3f0, 0xe8a0b4, 0x161820),
-                new Pal("yahoda", 0x220c1b, 0x2a1022, 0x3a1630, 0x6b2f5a, 0xf6dcec, 0xc99bb8, 0xf4a6d7, 0xc9a4f5, 0x2a1022),
-                new Pal("nothing", 0x000000, 0x0a0a0a, 0x161616, 0x3a3a3a, 0xf2f2f2, 0xa3a3a3, 0xf2f2f2, 0xe8352f, 0x000000),
-        };
-
-        /** «hata» — як схема в панелі Хати; світлий «Папір» на телевізорі замінюємо на «Чай». */
-        static Pal byId(String id, String hata) {
-            String real = "hata".equals(id) ? (hata == null || hata.isEmpty() ? "chai" : hata) : id;
-            if ("papir".equals(real)) real = "chai";
-            for (Pal p : ALL) if (p.id.equals(real)) return p;
-            return ALL[0];
-        }
+        final int bg = 0xFF170A10, bg2 = 0xFF241119, bg3 = 0xFF351A24, line = 0xFF4A2632, fg = 0xFFFDF0E8, mute = 0xFFC3A3A4,
+                acc = 0xFFF0525A, acc2 = 0xFFFFB48A, on = 0xFF2A0508;
     }
 
     static int alpha(int color, float a) {
@@ -119,12 +80,6 @@ final class Ui {
         return t;
     }
 
-    static TextView monoText(Context c, CharSequence s, float size, int color) {
-        TextView t = text(c, s, size, color);
-        t.setTypeface(mono);
-        return t;
-    }
-
     static void oneLine(TextView t) {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -141,6 +96,13 @@ final class Ui {
         GradientDrawable g = round(fill, radius);
         g.setStroke(Math.max(1, u(width)), stroke);
         return g;
+    }
+
+    /** Перехід кольору тла з прозорістю від першого до останнього числа. */
+    static GradientDrawable fade(GradientDrawable.Orientation o, float... alphas) {
+        int[] c = new int[alphas.length];
+        for (int i = 0; i < c.length; i++) c[i] = alpha(pal.bg, alphas[i]);
+        return new GradientDrawable(o, c);
     }
 
     static Drawable states(Drawable focused, Drawable normal) {
@@ -168,6 +130,14 @@ final class Ui {
         return b;
     }
 
+    /** Кнопка з кількох, одна з яких вибрана (вкладка, сезон). */
+    static void chosen(TextView b, boolean on) {
+        int normal = on ? pal.fg : pal.mute;
+        b.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{pal.on, normal}));
+        b.setBackground(states(round(pal.acc, 20), round(on ? pal.bg3 : 0, 20)));
+        b.setOnFocusChangeListener(null);
+    }
+
     /** Рядок налаштувань: ліворуч назва, праворуч значення. */
     static LinearLayout settingRow(Context c, String name, TextView value, View.OnClickListener click) {
         LinearLayout r = new LinearLayout(c);
@@ -184,13 +154,6 @@ final class Ui {
         r.addView(value, new LinearLayout.LayoutParams(-2, -2));
         r.setOnClickListener(click);
         return r;
-    }
-
-    static void lift(View v, float scale) {
-        v.setOnFocusChangeListener((x, has) -> {
-            float s = has ? scale : 1f;
-            x.animate().scaleX(s).scaleY(s).translationZ(has ? u(12) : 0).setDuration(150).start();
-        });
     }
 
     static FrameLayout.LayoutParams frame(int w, int h, int gravity) {
@@ -224,11 +187,7 @@ final class Ui {
         g.setClipToPadding(false);
     }
 
-    static ColorDrawable solid(int c) {
-        return new ColorDrawable(c);
-    }
-
-    /** Заглушка для картки без картинки: колір із відтінком від id відео. */
+    /** Заглушка для картки без картинки: колір із відтінком від id. */
     static int placeholder(int hue) {
         return Color.HSVToColor(new float[]{hue, 0.45f, 0.32f});
     }
@@ -241,11 +200,25 @@ final class Ui {
         return h > 0 ? String.format(Locale.US, "%d:%02d:%02d", h, m, ss) : String.format(Locale.US, "%d:%02d", m, ss);
     }
 
-    /** «1 відео», «3 відео» — тут незмінне; для серій — відмінювання. */
-    static String eps(int n) {
+    /** «2 год 46 хв» */
+    static String len(double sec) {
+        long m = Math.round(sec / 60);
+        if (sec <= 0) return "";
+        if (m < 1) return "менше хвилини";
+        return m < 60 ? m + " хв" : m / 60 + " год" + (m % 60 > 0 ? " " + m % 60 + " хв" : "");
+    }
+
+    private static String plural(int n, String one, String few, String many) {
         int a = n % 100, b = n % 10;
-        String w = a >= 11 && a <= 14 ? "серій" : b == 1 ? "серія" : b >= 2 && b <= 4 ? "серії" : "серій";
-        return n + " " + w;
+        return n + " " + (a >= 11 && a <= 14 ? many : b == 1 ? one : b >= 2 && b <= 4 ? few : many);
+    }
+
+    static String eps(int n) {
+        return plural(n, "серія", "серії", "серій");
+    }
+
+    static String seasons(int n) {
+        return plural(n, "сезон", "сезони", "сезонів");
     }
 
     static String size(long bytes) {

@@ -2,63 +2,53 @@ package ua.vidbox.tv;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
 
-/** Налаштування самої ТВ-апки. Спільне з сайтом (тема, автоперехід, рейтинг) живе на ПК. */
+/** Налаштування самого телевізора. Спільне з сайтом (автоперехід, «продовжувати») живе на Хаті. */
 final class Prefs {
+    static final String FILE = "kino";
     private final SharedPreferences p;
 
     Prefs(Context c) {
-        p = c.getSharedPreferences("vidbox", Context.MODE_PRIVATE);
-        if (p.contains("token")) p.edit().remove("token").apply();    // старий збережений вхід (версія 1.0)
-    }
-
-    private String s(String k, String d) {
-        return p.getString(k, d);
-    }
-
-    private void put(String k, String v) {
-        p.edit().putString(k, v).apply();
-    }
-
-    /** Адреса VidBox, напр. http://192.168.3.200:8800 (порожньо — ще не підключались). */
-    String server() {
-        return s("server", "");
-    }
-
-    void server(String v) {
-        put("server", v);
+        p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        migrate(c.getSharedPreferences("vidbox", Context.MODE_PRIVATE));
     }
 
     /**
-     * Вхід живе лише в пам'яті, поки апка відкрита: на диск не пишеться, тож після кожного
-     * запуску (і повернення до апки) VidBox знову просить пароль.
+     * Версії 1.x тримали налаштування в іншому файлі й ходили на інший порт. Беремо звідти адресу Хати
+     * й звички перегляду, решту стираємо.
      */
-    private static String sessionToken = "";
-
-    String token() {
-        return sessionToken;
+    private void migrate(SharedPreferences old) {
+        if (old.getAll().isEmpty()) return;
+        if (!p.contains("server")) {
+            SharedPreferences.Editor e = p.edit()
+                    .putString("quality", old.getString("quality", "auto"))
+                    .putBoolean("subs_off", old.getBoolean("subs_off", false))
+                    .putInt("subs_size", old.getInt("subs_size", 1))
+                    .putInt("seek_step", old.getInt("seek_step", 10));
+            String host = Uri.parse(old.getString("server", "")).getHost();
+            if (host != null && !host.isEmpty()) e.putString("server", "http://" + host + ":" + Api.PORT);
+            e.apply();
+        }
+        old.edit().clear().apply();
     }
 
-    void token(String v) {
-        sessionToken = v == null ? "" : v;
+    /** Адреса кінотеатру, напр. http://192.168.3.200:8810 (порожньо — ще не підключались). */
+    String server() {
+        return p.getString("server", "");
     }
 
-    /** На цьому VidBox увімкнено пароль (тоді апка щоразу просить його). */
-    boolean auth() {
-        return p.getBoolean("auth", false);
-    }
-
-    void auth(boolean v) {
-        p.edit().putBoolean("auth", v).apply();
+    void server(String v) {
+        p.edit().putString("server", v).apply();
     }
 
     /** Якість: auto, orig, 1080, 720, 480. */
     String quality() {
-        return s("quality", "auto");
+        return p.getString("quality", "auto");
     }
 
     void quality(String v) {
-        put("quality", v);
+        p.edit().putString("quality", v).apply();
     }
 
     /** Субтитри вимкнені (для всіх відео). */
@@ -72,7 +62,7 @@ final class Prefs {
 
     /** Розмір субтитрів: 0 — звичайні, 1 — великі, 2 — дуже великі. */
     int subsSize() {
-        return p.getInt("subs_size", 1);
+        return Math.max(0, Math.min(2, p.getInt("subs_size", 1)));
     }
 
     void subsSize(int v) {
@@ -88,32 +78,12 @@ final class Prefs {
         p.edit().putInt("seek_step", v).apply();
     }
 
-    String libSort() {
-        return s("lib_sort", "added");
+    /** Порядок у списках: new, name, year, rate. */
+    String sort() {
+        return p.getString("sort", "new");
     }
 
-    void libSort(String v) {
-        put("lib_sort", v);
-    }
-
-    String libFolder() {
-        return s("lib_folder", "");
-    }
-
-    void libFolder(String v) {
-        put("lib_folder", v);
-    }
-
-    /** Тема з VidBox на ПК (останнє відоме значення, щоб екран не блимав при запуску). */
-    String theme() {
-        return s("theme", "arch");
-    }
-
-    void theme(String v) {
-        put("theme", v);
-    }
-
-    SharedPreferences raw() {
-        return p;
+    void sort(String v) {
+        p.edit().putString("sort", v).apply();
     }
 }

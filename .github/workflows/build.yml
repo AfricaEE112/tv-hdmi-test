@@ -43,7 +43,7 @@ jobs:
               json.dump({"versionCode": vc, "versionName": vn, "notes": notes}, f, ensure_ascii=False)
           PY
           cat version.json
-          # VidBox для телевізора: так само оновлюється по повітрю
+          # «Кіно» для телевізора: так само оновлюється по повітрю. Назви файлів старі: їх питають уже встановлені версії
           python3 - <<'PY'
           import json, re
           g = open('vidbox-tv/build.gradle', encoding='utf-8').read()

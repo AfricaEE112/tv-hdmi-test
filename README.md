@@ -6,6 +6,7 @@
 ## Завантажити
 
 - **Домівка (лаунчер):** https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/domivka.apk
+- **Кіно:** https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/vidbox-tv.apk
 - HDMI тест (діагностика): https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/hdmi-test.apk
 - Інструменти для ПК (вимкнути мотлох виробника через ADB): https://github.com/AfricaEE112/tv-hdmi-test/releases/download/latest/tv-tools.zip
   (інструкція всередині, `README.txt`)
@@ -55,4 +56,7 @@ H.264 720p і викладає їх у реліз `media`.
 ## Модулі
 
 - `launcher/`: Домівка;
+- `vidbox-tv/`: «Кіно», домашній кінотеатр Хати (фільми, серіали, аніме) під пульт. Тека, пакет `ua.vidbox.tv`
+  і назви файлів релізу лишились від першої версії, інакше оновлення не стало б поверх неї. Сервер: порт 8810.
+  Перевірка на емуляторі з підставним кінотеатром: `vidbox-tv/e2e/`;
 - `app/`: HDMI тест (список входів, коди кнопок пульта, діагностика).

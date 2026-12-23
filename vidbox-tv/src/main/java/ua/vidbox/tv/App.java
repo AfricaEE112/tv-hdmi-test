@@ -5,12 +5,13 @@ import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.util.HashMap;
-import java.util.Map;
+import org.json.JSONObject;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
-/** Спільне на всю апку: налаштування, зв'язок з VidBox, картинки, кеш відомих відео. */
+/** Спільне на весь застосунок: налаштування, зв'язок з кінотеатром, картинки. */
 public class App extends Application {
 
     static App app;
@@ -18,14 +19,12 @@ public class App extends Application {
     Prefs prefs;
     Api api;
     Img img;
-
-    /** Усі відомі відео за id: з бібліотеки й зі сторінок аніме (плеєр бере їх звідси). */
-    final Map<String, Video> videos = new HashMap<>();
-    /** Остання завантажена бібліотека (null — ще не було). */
-    Library lib;
+    /** Налаштування перегляду з кінотеатру (оновлюються разом зі списком). */
+    Cfg cfg = new Cfg();
 
     static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService io = Executors.newFixedThreadPool(3);
+    private static final ExecutorService pings = Executors.newSingleThreadExecutor();
 
     @Override
     public void onCreate() {
@@ -33,55 +32,7 @@ public class App extends Application {
         app = this;
         prefs = new Prefs(this);
         api = new Api(prefs);
-        img = new Img(this, api);
-        registerActivityLifecycleCallbacks(new Lock());
-    }
-
-    /** Апку закрито або згорнуто (Додому, вимкнення ТВ) — наступного разу знову пароль. */
-    boolean locked;
-
-    private final class Lock implements ActivityLifecycleCallbacks {
-        private int started;
-
-        @Override
-        public void onActivityStarted(Activity a) {
-            started++;
-            if (locked && !(a instanceof MainActivity) && !(a instanceof ConnectActivity)) {
-                // повернулись просто в плеєр чи тайтл — спершу пароль
-                a.startActivity(new android.content.Intent(a, MainActivity.class)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
-                a.finish();
-            }
-        }
-
-        @Override
-        public void onActivityStopped(Activity a) {
-            started = Math.max(0, started - 1);
-            if (started == 0 && !a.isChangingConfigurations()) {
-                prefs.token("");
-                locked = prefs.auth();
-            }
-        }
-
-        @Override
-        public void onActivityCreated(Activity a, android.os.Bundle b) {
-        }
-
-        @Override
-        public void onActivityResumed(Activity a) {
-        }
-
-        @Override
-        public void onActivityPaused(Activity a) {
-        }
-
-        @Override
-        public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) {
-        }
-
-        @Override
-        public void onActivityDestroyed(Activity a) {
-        }
+        img = new Img(api);
     }
 
     interface Job<T> {
@@ -105,51 +56,29 @@ public class App extends Application {
             final T res = r;
             final Exception e = err;
             main.post(() -> {
-                if (owner != null && (owner.isFinishing() || owner.isDestroyed())) {
-                    return;
-                }
-                if (e == null) {
-                    if (ok != null) ok.done(res);
-                } else if (fail != null) {
-                    fail.done(e);
-                }
+                if (owner.isFinishing() || owner.isDestroyed()) return;
+                if (e == null) ok.done(res);
+                else fail.done(e);
             });
         });
     }
 
-    /** Фонова робота без відповіді (пінги перегляду, голоси). */
-    static void fire(Runnable r) {
-        io.execute(() -> {
+    /** Повідомити кінотеатру, де зупинились. По одному й по порядку. */
+    static void ping(JSONObject o) {
+        pings.execute(() -> {
             try {
-                r.run();
-            } catch (Throwable ignored) {
+                app.api.ping(o);
+            } catch (Exception ignored) {
             }
         });
     }
 
-    void remember(Iterable<Video> list) {
-        synchronized (videos) {
-            for (Video v : list) {
-                videos.put(v.id, v);
-            }
-        }
-    }
-
-    Video video(String id) {
-        synchronized (videos) {
-            return videos.get(id);
-        }
-    }
-
-    /** Після перегляду: локально оновити позицію, щоб «Продовжити» одразу було правильним. */
-    void localPos(String id, double pos) {
-        synchronized (videos) {
-            Video v = videos.get(id);
-            if (v != null) {
-                v.pos = pos;
-                v.posAt = System.currentTimeMillis() / 1000.0;
-                v.last = v.posAt;
-            }
+    /** Дочекатись останньої позиції з плеєра, інакше «Продовжити» прийде старим. Лише з фонового потоку. */
+    static void awaitPings() {
+        try {
+            pings.submit(() -> {
+            }).get(4, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
         }
     }
 }

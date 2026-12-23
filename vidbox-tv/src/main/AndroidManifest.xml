@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Пакет лишився від версій 1.x: з іншим іменем оновлення не стало б поверх старої версії. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -6,9 +7,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- Автопошук VidBox у мережі широкомовним UDP-пакетом -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -16,10 +14,10 @@
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:icon="@drawable/ic_launcher"
-        android:label="VidBox"
+        android:label="Кіно"
         android:largeHeap="true"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:theme="@style/Theme.VidBox">
+        android:theme="@style/Theme.Kino">
 
         <activity
             android:name=".MainActivity"
@@ -42,7 +40,7 @@
             android:windowSoftInputMode="adjustPan" />
 
         <activity
-            android:name=".AnimeActivity"
+            android:name=".TitleActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|locale"
             android:exported="false"
             android:screenOrientation="landscape" />
@@ -53,7 +51,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="landscape"
-            android:theme="@style/Theme.VidBox.Player" />
+            android:theme="@style/Theme.Kino.Player" />
 
         <!-- Оновлення по повітрю: віддає завантажений APK системному встановлювачу -->
         <provider

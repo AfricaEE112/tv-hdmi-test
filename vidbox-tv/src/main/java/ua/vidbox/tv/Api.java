@@ -9,21 +9,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Зв'язок з VidBox. Токен входу йде в кукі «vb», як і на сайті. */
+/** Зв'язок з кінотеатром на Хаті. Дивитися можна без пароля, тож ні входу, ні кукі тут немає. */
 final class Api {
 
-    static final class AuthException extends IOException {
-        AuthException() {
-            super("auth");
-        }
-    }
-
+    static final int PORT = 8810;
     private final Prefs prefs;
 
     Api(Prefs prefs) {
@@ -40,20 +34,6 @@ final class Api {
         return base() + path;
     }
 
-    /** Кукі для запитів до свого VidBox (і для плеєра, і для картинок). */
-    String cookie() {
-        String t = prefs.token();
-        return t.isEmpty() ? null : "vb=" + t;
-    }
-
-    String thumbUrl(Video v) {
-        return url("/thumb/" + v.id + "?v=" + v.thumb);
-    }
-
-    String frameUrl(Video v, int i) {
-        return url("/frame/" + v.id + "/" + i + "?v=" + v.sprite);
-    }
-
     String streamUrl(Video v, boolean raw) {
         return url("/stream/" + v.id + (raw ? "?raw=1" : ""));
     }
@@ -68,12 +48,11 @@ final class Api {
 
     // ── запити ──
 
-    private static HttpURLConnection open(String url, String cookie, int connectMs, int readMs) throws IOException {
+    private static HttpURLConnection open(String url, int connectMs, int readMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(connectMs);
         c.setReadTimeout(readMs);
         c.setUseCaches(false);
-        if (cookie != null) c.setRequestProperty("Cookie", cookie);
         return c;
     }
 
@@ -89,15 +68,11 @@ final class Api {
         int code = c.getResponseCode();
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String body = in == null ? "" : read(in);
-        if (code == 401) {
-            if (body.contains("auth")) throw new AuthException();
-            throw new IOException(errorOf(body, "Неправильний пароль"));
-        }
         if (code >= 400) throw new IOException(errorOf(body, "HTTP " + code));
         try {
             return new JSONObject(body.isEmpty() ? "{}" : body);
         } catch (Exception e) {
-            throw new IOException("Відповідь не схожа на VidBox");
+            throw new IOException("Відповідь не схожа на кінотеатр");
         }
     }
 
@@ -111,7 +86,7 @@ final class Api {
     }
 
     JSONObject get(String path) throws IOException {
-        HttpURLConnection c = open(url(path), cookie(), 6000, 30000);
+        HttpURLConnection c = open(url(path), 6000, 30000);
         try {
             return result(c);
         } finally {
@@ -119,12 +94,8 @@ final class Api {
         }
     }
 
-    JSONObject post(String path, JSONObject body) throws IOException {
-        return postTo(url(path), body, cookie(), 6000, 30000);
-    }
-
-    private static JSONObject postTo(String url, JSONObject body, String cookie, int connectMs, int readMs) throws IOException {
-        HttpURLConnection c = open(url, cookie, connectMs, readMs);
+    private JSONObject post(String path, JSONObject body) throws IOException {
+        HttpURLConnection c = open(url(path), 6000, 30000);
         try {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
@@ -140,27 +111,23 @@ final class Api {
         }
     }
 
-    // ── VidBox ──
+    // ── кінотеатр ──
 
     Library library() throws IOException {
-        return Models.library(get("/api/library"));
+        return Library.parse(get("/api/all"));
     }
 
-    Week week() throws IOException {
-        return Models.week(get("/api/week"));
+    Title title(String id) throws IOException {
+        return Title.parse(get("/api/title/" + id));
     }
 
-    List<AnimeTitle> anime() throws IOException {
-        return Models.animeList(get("/api/anime"));
+    Play play(String videoId) throws IOException {
+        return Play.parse(get("/api/play/" + videoId));
     }
 
-    AnimeTitle animeTitle(String sid) throws IOException {
-        return AnimeTitle.parse(get("/api/anime/" + sid));
-    }
-
-    /** Сторінка тайтлу за id будь-якої його серії (для «наступна серія» з плеєра). */
-    AnimeTitle animeByEp(String videoId) throws IOException {
-        return AnimeTitle.parse(get("/api/anime/ep/" + videoId));
+    /** Позначити переглянутим або зняти позначку. */
+    void seen(List<String> ids, boolean val) throws IOException {
+        post("/api/seen", json("ids", new JSONArray(ids), "seen", val));
     }
 
     List<ExtSub> extSubs(String id) throws IOException {
@@ -184,10 +151,6 @@ final class Api {
         post("/api/ping", o);
     }
 
-    void vote(String id, int vote) throws IOException {
-        post("/api/vote", json("id", id, "vote", vote));
-    }
-
     /** Стан MP4-копії: state = none | working | ready | error. */
     JSONObject prepare(String id, boolean force) throws IOException {
         return post("/api/prepare/" + id + (force ? "?mode=h264" : ""), null);
@@ -197,26 +160,22 @@ final class Api {
         return get("/api/prepare/" + id);
     }
 
-    /** Візитка сервера (без пароля). null — там не VidBox або не відповідає. */
+    /** Візитка сервера. null — там не кінотеатр або не відповідає. */
     static Hello hello(String base, int timeoutMs) {
         try {
-            HttpURLConnection c = open(trim(base) + "/api/hello", null, timeoutMs, timeoutMs + 600);
+            HttpURLConnection c = open(trim(base) + "/api/hello", timeoutMs, timeoutMs + 600);
             try {
-                Hello h = Hello.parse(result(c));
-                return "VidBox".equals(h.app) ? h : null;
+                JSONObject o = result(c);
+                if (!"kino".equals(Models.s(o, "app"))) return null;
+                Hello h = new Hello();
+                h.host = Models.s(o, "host");
+                return h;
             } finally {
                 c.disconnect();
             }
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /** Вхід з паролем. Повертає токен (порожній, якщо пароль на ПК вимкнено). */
-    static String login(String base, String password) throws IOException {
-        JSONObject o = postTo(trim(base) + "/api/login", json("password", password), "vb=", 6000, 15000);
-        if (!o.optBoolean("ok")) throw new IOException(o.optString("error", "Неправильний пароль"));
-        return o.optString("token");
     }
 
     /** JSON з пар «ключ, значення» без перевірених винятків. */
@@ -234,22 +193,14 @@ final class Api {
         return b;
     }
 
-    /** Що ввів користувач («192.168.3.200», «hata.local:8800») → http://адреса:порт. */
+    /** Що ввів користувач («192.168.3.200», «hata.local:8810») → http://адреса:порт. */
     static String normalize(String input) {
         String s = input.trim();
         if (s.isEmpty()) return s;
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://" + s;
         s = trim(s);
         String hostPart = s.substring(s.indexOf("//") + 2);
-        if (!hostPart.contains(":") && s.startsWith("http://")) s += ":8800";
+        if (!hostPart.contains(":") && s.startsWith("http://")) s += ":" + PORT;
         return s;
-    }
-
-    static String enc(String s) {
-        try {
-            return URLEncoder.encode(s, "UTF-8");
-        } catch (Exception e) {
-            return s;
-        }
     }
 }

@@ -9,169 +9,308 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-/** Дані з VidBox (ті самі поля, що бачить сайт і апка для телефона). */
+/** Дані з кінотеатру (ті самі поля, що бачить його сайт). */
 final class Models {
     private Models() {
     }
 
+    interface Parse<T> {
+        T from(JSONObject o);
+    }
+
     static double d(JSONObject o, String k) {
-        if (o == null || o.isNull(k)) return 0;
-        double v = o.optDouble(k, 0);
+        double v = o.isNull(k) ? 0 : o.optDouble(k, 0);
         return Double.isNaN(v) ? 0 : v;
     }
 
     static String s(JSONObject o, String k) {
-        return o == null || o.isNull(k) ? "" : o.optString(k, "");
+        return o.isNull(k) ? "" : o.optString(k, "");
     }
 
     static List<String> strings(JSONArray a) {
         List<String> out = new ArrayList<>();
-        if (a != null) {
-            for (int i = 0; i < a.length(); i++) out.add(a.optString(i));
+        for (int i = 0; a != null && i < a.length(); i++) out.add(a.optString(i));
+        return out;
+    }
+
+    static <T> List<T> list(JSONObject o, String k, Parse<T> p) {
+        List<T> out = new ArrayList<>();
+        JSONArray a = o.optJSONArray(k);
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject x = a.optJSONObject(i);
+            if (x != null) out.add(p.from(x));
         }
         return out;
     }
 
-    static Library library(JSONObject o) {
+    private static final Collator UK = Collator.getInstance(new Locale("uk"));
+    static final Comparator<Title> BY_NAME = (a, b) -> UK.compare(a.title, b.title);
+}
+
+/** Усе, що є в кінотеатрі: /api/all. */
+final class Library {
+    List<Title> films, shows, anime;
+    final List<Title> all = new ArrayList<>();
+    Cfg cfg;
+    /** Відповідь сервера як є: щоб не перемальовувати екран, коли нічого не змінилось. */
+    String raw = "";
+
+    static Library parse(JSONObject o) {
         Library l = new Library();
-        JSONArray a = o.optJSONArray("videos");
-        if (a != null) {
-            for (int i = 0; i < a.length(); i++) l.videos.add(Video.parse(a.optJSONObject(i)));
-        }
-        l.folders = strings(o.optJSONArray("folders"));
-        l.ffmpeg = o.optBoolean("ffmpeg");
-        l.spriteN = Math.max(2, o.optInt("spriteN", 20));
-        JSONObject c = o.optJSONObject("cfg");
-        if (c != null) {
-            l.autoplayNext = c.optBoolean("autoplay_next", true);
-            l.nextDelay = c.optInt("next_delay", 8);
-            l.resume = c.optBoolean("resume", true);
-            l.theme = c.optString("theme", "arch");
-            if (!c.isNull("hataTheme")) l.hataTheme = c.optString("hataTheme", "");
-        }
+        l.raw = o.toString();
+        l.films = Models.list(o, "films", Title::parse);
+        l.shows = Models.list(o, "shows", Title::parse);
+        l.anime = Models.list(o, "anime", Title::parse);
+        l.all.addAll(l.films);
+        l.all.addAll(l.shows);
+        l.all.addAll(l.anime);
+        l.cfg = Cfg.parse(o);
         return l;
     }
+}
 
-    static Week week(JSONObject o) {
-        Week w = new Week();
-        w.hero = s(o, "hero");
-        JSONArray a = o.optJSONArray("sections");
-        if (a != null) {
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject x = a.optJSONObject(i);
-                Week.Section s = new Week.Section();
-                s.key = s(x, "key");
-                s.title = s(x, "title");
-                s.sub = s(x, "sub");
-                s.ids = strings(x.optJSONArray("ids"));
-                w.sections.add(s);
-            }
+final class Cfg {
+    boolean ffmpeg = true, autoplayNext = true, resume = true;
+    int nextDelay = 8;
+
+    static Cfg parse(JSONObject o) {
+        Cfg c = new Cfg();
+        c.ffmpeg = o.optBoolean("ffmpeg");
+        JSONObject x = o.optJSONObject("cfg");
+        if (x != null) {
+            c.autoplayNext = x.optBoolean("autoplay_next", true);
+            c.resume = x.optBoolean("resume", true);
+            c.nextDelay = x.optInt("next_delay", 8);
         }
-        return w;
+        return c;
+    }
+}
+
+/** Фільм, серіал або аніме. Поля після «сторінка» є лише у відповіді /api/title. */
+final class Title {
+    String id, kind, title, orig, res, find;
+    int year;
+    double rating, at, added;
+    long poster, back;
+    List<String> genres;
+    boolean done;
+    /** Кадр із відео, якщо постера немає. */
+    String thumbId = "";
+    long thumb;
+    // фільм
+    String vid;
+    double pos, dur;
+    // серіал чи аніме: що дивитись далі (null — ще не починали) і перша серія
+    int n, seen, seasons;
+    Ep cont;
+    String start;
+    // сторінка
+    String desc;
+    int runtime;
+    List<String> by, cast;
+    List<FileInfo> files;
+    List<Season> list;
+
+    static Title parse(JSONObject o) {
+        Title t = new Title();
+        t.id = Models.s(o, "id");
+        t.kind = Models.s(o, "kind");
+        t.title = Models.s(o, "title");
+        t.orig = Models.s(o, "orig");
+        t.res = Models.s(o, "res");
+        t.find = Models.s(o, "find");
+        t.year = o.optInt("year");
+        t.rating = Models.d(o, "rating");
+        t.at = Models.d(o, "at");
+        t.added = Models.d(o, "added");
+        t.poster = o.optLong("poster");
+        t.back = o.optLong("back");
+        t.genres = Models.strings(o.optJSONArray("genres"));
+        t.done = o.optBoolean("done");
+        JSONArray th = o.optJSONArray("thumb");
+        if (th != null) {
+            t.thumbId = th.optString(0);
+            t.thumb = th.optLong(1);
+        }
+        t.vid = Models.s(o, "vid");
+        t.pos = Models.d(o, "pos");
+        t.dur = Models.d(o, "dur");
+        t.n = o.optInt("n");
+        t.seen = o.optInt("seen");
+        t.seasons = o.optInt("seasons");
+        JSONObject c = o.optJSONObject("cont");
+        if (c != null) {
+            t.cont = Ep.parse(c);
+            t.cont.n = c.optInt("ep", -1);
+            t.cont.season = c.optInt("season");
+        }
+        t.start = Models.s(o, "start");
+        t.desc = Models.s(o, "desc");
+        t.runtime = o.optInt("runtime");
+        t.by = Models.strings(o.optJSONArray("by"));
+        t.cast = Models.list(o, "cast", x -> Models.s(x, "name"));
+        t.files = Models.list(o, "files", FileInfo::parse);
+        t.list = Models.list(o, "list", Season::parse);
+        return t;
     }
 
-    static List<AnimeTitle> animeList(JSONObject o) {
-        List<AnimeTitle> out = new ArrayList<>();
-        JSONArray a = o.optJSONArray("titles");
-        if (a != null) {
-            for (int i = 0; i < a.length(); i++) out.add(AnimeTitle.parse(a.optJSONObject(i)));
+    boolean film() {
+        return "film".equals(kind);
+    }
+
+    /** Почали, але не додивились. */
+    boolean started() {
+        return film() ? pos > 60 && !done : cont != null;
+    }
+
+    /** Відео, з якого почне «Дивитися» або «Продовжити». */
+    String playId() {
+        return film() ? vid : cont != null ? cont.id : start;
+    }
+
+    String posterUrl() {
+        return poster == 0 ? "" : ("anime".equals(kind) ? "/anime/cover/" + id.substring(1) : "/poster/" + id) + "?v=" + poster;
+    }
+
+    String thumbUrl() {
+        return Ep.thumbUrl(thumbId, thumb);
+    }
+
+    /** Широка картинка: тло з опису або кадр із відео. */
+    String wideUrl() {
+        return back > 0 ? "/back/" + id + "?v=" + back : thumbUrl();
+    }
+
+    int hue() {
+        return Math.abs(id.hashCode() % 360);
+    }
+
+    /** «2024  ·  2 год 46 хв  ·  ★ 8,2  ·  фантастика» */
+    String facts() {
+        List<String> f = new ArrayList<>();
+        if (year > 0) f.add(String.valueOf(year));
+        if (film()) {
+            String len = Ui.len(runtime > 0 ? runtime * 60 : dur);
+            if (!len.isEmpty()) f.add(len);
+            if (!res.isEmpty()) f.add(res);
+        } else {
+            f.add((seasons > 1 ? Ui.seasons(seasons) + ", " : "") + Ui.eps(n));
         }
+        if (rating > 0) f.add("★ " + String.format(Locale.US, "%.1f", rating).replace('.', ','));
+        if (!genres.isEmpty()) f.add(android.text.TextUtils.join(", ", genres.subList(0, Math.min(3, genres.size()))));
+        return android.text.TextUtils.join("  ·  ", f);
+    }
+
+    /** Коротко під карткою. */
+    String brief() {
+        String b = film() ? res : seasons > 1 ? Ui.seasons(seasons) : Ui.eps(n);
+        return year > 0 ? year + (b.isEmpty() ? "" : ", " + b) : b;
+    }
+
+    List<String> videoIds() {
+        List<String> out = new ArrayList<>();
+        for (FileInfo f : files) out.add(f.id);
+        for (Season s : list) for (Ep e : s.eps) out.add(e.id);
         return out;
     }
+}
 
-    /** Порівняння назв «як людина»: Серія 2 < Серія 10, без різниці великих літер. */
-    static final Comparator<String> NATURAL = new Comparator<String>() {
-        private final Collator col;
+final class FileInfo {
+    String id, file, res;
+    long size;
 
-        {
-            col = Collator.getInstance(new Locale("uk"));
-            col.setStrength(Collator.SECONDARY);
-        }
+    static FileInfo parse(JSONObject o) {
+        FileInfo f = new FileInfo();
+        f.id = Models.s(o, "id");
+        f.file = Models.s(o, "file");
+        f.res = Models.s(o, "res");
+        f.size = o.optLong("size");
+        return f;
+    }
+}
 
-        @Override
-        public int compare(String a, String b) {
-            int i = 0, j = 0;
-            while (i < a.length() && j < b.length()) {
-                boolean da = Character.isDigit(a.charAt(i)), db = Character.isDigit(b.charAt(j));
-                int ei = i, ej = j;
-                while (ei < a.length() && Character.isDigit(a.charAt(ei)) == da) ei++;
-                while (ej < b.length() && Character.isDigit(b.charAt(ej)) == db) ej++;
-                int c;
-                if (da && db) {
-                    String na = strip0(a.substring(i, ei)), nb = strip0(b.substring(j, ej));
-                    c = na.length() != nb.length() ? na.length() - nb.length() : na.compareTo(nb);
-                } else {
-                    synchronized (col) {
-                        c = col.compare(a.substring(i, ei), b.substring(j, ej));
-                    }
-                }
-                if (c != 0) return c;
-                i = ei;
-                j = ej;
-            }
-            return (a.length() - i) - (b.length() - j);
-        }
+final class Season {
+    int n;
+    String name;
+    List<Ep> eps;
 
-        private String strip0(String x) {
-            int k = 0;
-            while (k < x.length() - 1 && x.charAt(k) == '0') k++;
-            return x.substring(k);
-        }
-    };
+    static Season parse(JSONObject o) {
+        Season s = new Season();
+        s.n = o.optInt("n");
+        s.name = Models.s(o, "name");
+        s.eps = Models.list(o, "eps", Ep::parse);
+        return s;
+    }
+}
 
-    static final Comparator<Video> BY_NAME = (a, b) -> NATURAL.compare(a.title, b.title);
+final class Ep {
+    String id, title, desc, still;
+    /** Номер серії; -1 — без номера. */
+    int n, season;
+    long thumb;
+    double pos, dur;
+    boolean done;
+
+    static Ep parse(JSONObject o) {
+        Ep e = new Ep();
+        e.id = Models.s(o, "id");
+        e.n = o.optInt("n", -1);
+        e.title = Models.s(o, "title");
+        e.desc = Models.s(o, "desc");
+        e.still = Models.s(o, "still");
+        e.thumb = o.optLong("thumb");
+        e.pos = Models.d(o, "pos");
+        e.dur = Models.d(o, "dur");
+        e.done = o.optBoolean("done");
+        return e;
+    }
+
+    static String thumbUrl(String id, long v) {
+        return v > 0 ? "/thumb/" + id + "?v=" + v : "";
+    }
+
+    /** «С2, серія 5» */
+    String label() {
+        return (season > 0 ? "С" + season + ", " : "") + (n >= 0 ? "серія " + n : "серія");
+    }
+}
+
+/** Усе для плеєра: саме відео й наступна серія. */
+final class Play {
+    Video v, next;
+
+    static Play parse(JSONObject o) {
+        Play p = new Play();
+        p.v = Video.parse(o.optJSONObject("v"));
+        JSONObject n = o.optJSONObject("next");
+        if (n != null) p.next = Video.parse(n);
+        return p;
+    }
 }
 
 final class Video {
-    String id = "", title = "", folder = "", ext = "", file = "", vc = "", ac = "";
-    long size, thumb, sprite;
-    double added, dur, pos, posAt, score, last;
-    int w, h, vote, views;
+    String id, title, sub, vc, ac;
+    double dur, pos;
+    int w, h;
     boolean prep, ready;
-    /** Для серій аніме: номер і назва серії, чи переглянута. */
-    int ep;
-    String epTitle = "";
-    boolean done;
 
     static Video parse(JSONObject o) {
         Video v = new Video();
         v.id = Models.s(o, "id");
         v.title = Models.s(o, "title");
-        v.folder = Models.s(o, "folder");
-        v.ext = Models.s(o, "ext");
-        v.file = Models.s(o, "file");
+        // «Кінотеатр/Сезон 1, серія 2 — Назва»: перше слово сайту, решта — підпис
+        String f = Models.s(o, "folder");
+        int cut = f.indexOf('/');
+        v.sub = cut < 0 ? "" : f.substring(cut + 1);
         v.vc = Models.s(o, "vc");
         v.ac = Models.s(o, "ac");
-        v.size = o.optLong("size");
-        v.thumb = o.optLong("thumb");
-        v.sprite = o.optLong("sprite");
-        v.added = Models.d(o, "added");
         v.dur = Models.d(o, "dur");
         v.pos = Models.d(o, "pos");
-        v.posAt = Models.d(o, "posAt");
-        v.score = Models.d(o, "score");
-        v.last = Models.d(o, "last");
         v.w = o.optInt("w");
         v.h = o.optInt("h");
-        v.vote = o.optInt("vote");
-        v.views = o.optInt("views");
         v.prep = o.optBoolean("prep");
         v.ready = o.optBoolean("ready");
-        v.ep = o.optInt("ep");
-        v.epTitle = Models.s(o, "etitle");
-        v.done = o.optBoolean("done");
         return v;
-    }
-
-    /** Для серії аніме — назва тайтлу (сервер шле «Тайтл · Серія 3 — назва»). */
-    String series() {
-        if (ep <= 0) return title;
-        int i = title.indexOf(" · Серія ");
-        return i > 0 ? title.substring(0, i) : title;
-    }
-
-    boolean resumable(boolean resume) {
-        return resume && pos > 15 && dur > 0 && pos < dur * 0.95;
     }
 
     /** Менша сторона кадру — «висота» для 1080p/720p. */
@@ -181,141 +320,19 @@ final class Video {
     }
 
     String res() {
-        int x = resKey();
-        if (x <= 0) return "";
-        if (x >= 2000) return "4K";
-        if (x >= 1400) return "1440p";
-        if (x >= 1000) return "1080p";
-        if (x >= 700) return "720p";
-        if (x >= 460) return "480p";
-        return x + "p";
-    }
-
-    float progress() {
-        return dur > 0 && pos > 0 ? (float) Math.min(1, pos / dur) : 0f;
-    }
-
-    /** Колір заглушки, поки немає обкладинки (стабільний для кожного відео). */
-    int hue() {
-        try {
-            return Integer.parseInt(id.substring(0, Math.min(4, id.length())), 16) % 360;
-        } catch (Exception e) {
-            return 200;
-        }
-    }
-
-    String shortFolder() {
-        String f = folder.replace('\\', '/');
-        while (f.endsWith("/")) f = f.substring(0, f.length() - 1);
-        int i = f.lastIndexOf('/');
-        return i >= 0 ? f.substring(i + 1) : f;
-    }
-}
-
-final class Library {
-    final List<Video> videos = new ArrayList<>();
-    List<String> folders = new ArrayList<>();
-    boolean ffmpeg;
-    int spriteN = 20;
-    boolean autoplayNext = true;
-    int nextDelay = 8;
-    boolean resume = true;
-    String theme = "arch";
-    String hataTheme = "";
-}
-
-final class Week {
-    String hero = "";
-    final List<Section> sections = new ArrayList<>();
-
-    static final class Section {
-        String key = "", title = "", sub = "";
-        List<String> ids = new ArrayList<>();
-    }
-}
-
-final class AnimeTitle {
-    String sid = "", title = "", cover = "";
-    int n, watched, ai;
-    double lastAt;
-    /** Що дивитись далі: id серії, номер, позиція. */
-    String contId = "";
-    int contEp;
-    double contPos, contDur;
-    final List<Video> eps = new ArrayList<>();
-    // з AniList
-    List<String> alt = new ArrayList<>();
-    int year, episodes, score;
-    String format = "", desc = "";
-    List<String> genres = new ArrayList<>();
-
-    static AnimeTitle parse(JSONObject o) {
-        AnimeTitle a = new AnimeTitle();
-        a.sid = Models.s(o, "sid");
-        a.title = Models.s(o, "title");
-        a.cover = Models.s(o, "cover");
-        a.n = o.optInt("n");
-        a.watched = o.optInt("watched");
-        a.ai = o.optInt("ai");
-        a.lastAt = Models.d(o, "lastAt");
-        JSONObject c = o.optJSONObject("cont");
-        if (c != null) {
-            a.contId = Models.s(c, "id");
-            a.contEp = c.optInt("ep");
-            a.contPos = Models.d(c, "pos");
-            a.contDur = Models.d(c, "dur");
-        }
-        JSONArray eps = o.optJSONArray("eps");
-        if (eps != null) {
-            for (int i = 0; i < eps.length(); i++) a.eps.add(Video.parse(eps.optJSONObject(i)));
-        }
-        JSONObject m = o.optJSONObject("meta");
-        if (m != null && m.optInt("id") != 0) {
-            for (String k : new String[]{"english", "romaji", "native"}) {
-                String t = Models.s(m, k);
-                if (!t.isEmpty() && !t.equals(a.title) && !a.alt.contains(t) && a.alt.size() < 2) a.alt.add(t);
-            }
-            a.year = m.optInt("year");
-            a.episodes = m.optInt("episodes");
-            a.score = m.optInt("score");
-            a.format = Models.s(m, "format");
-            a.desc = Models.s(m, "desc");
-            a.genres = Models.strings(m.optJSONArray("genres"));
-        }
-        return a;
-    }
-
-    static String formatName(String f) {
-        switch (f) {
-            case "TV": return "серіал";
-            case "TV_SHORT": return "короткий серіал";
-            case "MOVIE": return "фільм";
-            case "SPECIAL": return "спешл";
-            case "MUSIC": return "кліп";
-            default: return f;
-        }
+        int x = Math.max(w, h);
+        return x <= 0 ? "" : x >= 3000 ? "4K" : x >= 1800 ? "1080p" : x >= 1200 ? "720p" : "SD";
     }
 }
 
 /** Субтитри окремим файлом (поруч із відео або зроблені ШІ) — для ExoPlayer як WebVTT. */
 final class ExtSub {
     int n;
-    String lang = "", label = "";
+    String lang, label;
     boolean ai;
 }
 
+/** Візитка кінотеатру: /api/hello. */
 final class Hello {
-    String app = "", version = "", host = "";
-    int port = 8800;
-    boolean auth;
-
-    static Hello parse(JSONObject o) {
-        Hello h = new Hello();
-        h.app = Models.s(o, "app");
-        h.version = Models.s(o, "version");
-        h.host = Models.s(o, "host");
-        h.port = o.optInt("port", 8800);
-        h.auth = o.optBoolean("auth");
-        return h;
-    }
+    String host;
 }
