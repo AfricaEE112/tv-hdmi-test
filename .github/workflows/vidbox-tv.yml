@@ -120,4 +120,4 @@ jobs:
           git commit -q -m "CI report ${{ github.run_number }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" vidbox-tv-ci
       - name: Fail if the check failed
-        run: cat ci-out/FAIL 2>/dev/null; test -f ci-out/OK
+        run: test -f ci-out/OK || { cat ci-out/FAIL; exit 1; }
