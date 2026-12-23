@@ -177,9 +177,10 @@ public class MainActivity extends Activity {
                 message("Завантажую…", false);
                 load();
             });
-            btns.addView(again, Ui.lin(-2, -2, 0, Ui.u(24), Ui.u(14), 0));
-            btns.addView(Ui.button(this, "Знайти Хату в мережі", v -> openConnect()), Ui.lin(-2, -2, 0, Ui.u(24), 0, 0));
-            l.addView(btns);
+            btns.addView(again, Ui.lin(-2, -2, 0, 0, Ui.u(14), 0));
+            btns.addView(Ui.button(this, "Знайти Хату в мережі", v -> openConnect()));
+            l.addView(btns, Ui.lin(-1, -2, 0, Ui.u(24), 0, 0));
+            Ui.noClip(btns);
             again.post(again::requestFocus);
         }
         content.addView(l, new FrameLayout.LayoutParams(-1, -1));
@@ -290,6 +291,10 @@ public class MainActivity extends Activity {
                 tabs.get(tab).requestFocus();
                 return true;
             }
+        }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN && focusedTab() >= 0) {
+            focusContent();          // з вкладки — на початок сторінки
+            return true;
         }
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
         if (e.getAction() != KeyEvent.ACTION_UP) return true;

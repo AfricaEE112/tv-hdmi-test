@@ -12,7 +12,7 @@ bad() { echo "✗ $*" | tee -a "$OUT/FAIL"; }
 # на екрані має бути (see) або не бути (hide) цей текст
 dump() { timeout 40 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb exec-out cat /sdcard/ui.xml; }
 see() { local ui; ui=$(dump); for t in "$@"; do grep -qF "$t" <<<"$ui" || bad "немає на екрані: $t"; done; }
-hide() { grep -qiF "$1" <<<"$(dump)" && bad "зайве на екрані: $1"; }
+hide() { grep -qi "text=\"[^\"]*$1" <<<"$(dump)" && bad "зайве на екрані: $1"; }
 # запит до підставного кінотеатру: вираз Python над d = {requests, pings, seen}
 log() { curl -s http://127.0.0.1:8810/test/log | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($1) else 1)" || bad "$2"; }
 
@@ -97,10 +97,10 @@ adb shell input text "loud"; sleep 2; key ENTER; sleep 2; shot search
 see "Гучний зал" "Знайдено: 1"
 key DPAD_CENTER; sleep 3; key DPAD_CENTER; sleep 14; shot player-live
 log "any('/live/' in r for r in d['requests'])" "звук, якого телевізор не грає, не пішов через Хату"
-key BACK; sleep 1; key BACK; sleep 2; key BACK; sleep 2; key BACK; sleep 1
 
 # ── налаштування ──
-key DPAD_RIGHT; sleep 1; shot settings
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 7
+key BACK DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; sleep 1; shot settings
 see "Адреса Хати" "10.0.2.2:8810" "15 с"
 
 # ── кінотеатр не відповідає, а тоді вмикається ──

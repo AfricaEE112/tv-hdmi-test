@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="bg">#FF170A10</color>
     <style name="Theme.Kino" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">#FF170A10</item>
+        <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">#FFF0525A</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>

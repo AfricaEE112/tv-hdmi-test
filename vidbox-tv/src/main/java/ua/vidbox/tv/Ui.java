@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -37,6 +38,8 @@ final class Ui {
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         int w = Math.max(dm.widthPixels, dm.heightPixels);
         unit = w / 960f;
+        // без непрозорого тла вікна старі кадри лишаються під новими
+        a.getWindow().setBackgroundDrawable(new ColorDrawable(pal.bg));
         if (!fontsLoaded) {
             fontsLoaded = true;
             try {

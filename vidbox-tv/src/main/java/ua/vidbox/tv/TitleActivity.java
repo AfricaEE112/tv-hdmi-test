@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -23,6 +24,7 @@ public class TitleActivity extends Activity {
     /** Відкритий сезон; null — той, на якому зупинились. */
     private Integer season;
     private TextView desc;
+    private LinearLayout btns;
     private FrameLayout epsBox;
     private final List<TextView> chips = new ArrayList<>();
 
@@ -113,7 +115,7 @@ public class TitleActivity extends Activity {
         if (!t.film()) desc.setMinLines(4);
         info.addView(desc, Ui.lin(Ui.u(620), -2, 0, Ui.u(10), 0, 0));
 
-        LinearLayout btns = Ui.hbox(this);
+        btns = Ui.hbox(this);
         Ui.noClip(btns);
         TextView play = Ui.button(this, playLabel(), v -> Nav.play(this, t.playId(), false));
         btns.addView(play, Ui.lin(-2, -2, 0, 0, Ui.u(12), 0));
@@ -229,6 +231,25 @@ public class TitleActivity extends Activity {
         Ui.noClip(epsBox);
         page.addView(epsBox, Ui.lin(-1, -2));
         openSeason(at);
+    }
+
+    /** Вниз — на вибраний сезон і на серію, де зупинились, а не на те, що випадково опинилось нижче. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        View f = getCurrentFocus();
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN && f != null && epsBox != null) {
+            boolean onButtons = f.getParent() == btns;
+            if (onButtons && !chips.isEmpty()) {
+                for (int i = 0; i < chips.size(); i++) if (t.list.get(i).n == season) chips.get(i).requestFocus();
+                return true;
+            }
+            if (onButtons || f instanceof TextView && chips.contains(f)) {
+                Cards.TvRecycler row = (Cards.TvRecycler) epsBox.getChildAt(0);
+                if (t.cont == null || !Cards.focus(row, t.cont.id)) Cards.focus(row, ((Cards.Adapter) row.getAdapter()).items.get(0).id);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     private void openSeason(int idx) {

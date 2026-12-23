@@ -201,14 +201,14 @@ public class PlayerActivity extends Activity {
         errorBox.addView(errorText, Ui.lin(Ui.u(520), -2));
         LinearLayout eb = Ui.hbox(this);
         eb.setGravity(Gravity.CENTER);
-        eb.addView(Ui.button(this, "Спробувати ще", x -> retry()), Ui.lin(-2, -2, 0, Ui.u(18), Ui.u(12), 0));
+        eb.addView(Ui.button(this, "Спробувати ще", x -> retry()), Ui.lin(-2, -2, 0, 0, Ui.u(12), 0));
         eb.addView(Ui.button(this, "Через Хату 720p", x -> {
             if (v == null) return;
             hideError();
             playLive(fitH(720), absPos());
-        }), Ui.lin(-2, -2, 0, Ui.u(18), Ui.u(12), 0));
-        eb.addView(Ui.button(this, "Вийти", x -> finish()), Ui.lin(-2, -2, 0, Ui.u(18), 0, 0));
-        errorBox.addView(eb);
+        }), Ui.lin(-2, -2, 0, 0, Ui.u(12), 0));
+        eb.addView(Ui.button(this, "Вийти", x -> finish()), Ui.lin(-2, -2, 0, 0, 0, 0));
+        errorBox.addView(eb, Ui.lin(-1, -2, 0, Ui.u(18), 0, 0));
         errorBox.setVisibility(View.GONE);
         root.addView(errorBox, Ui.frame(-2, -2, Gravity.CENTER));
 
