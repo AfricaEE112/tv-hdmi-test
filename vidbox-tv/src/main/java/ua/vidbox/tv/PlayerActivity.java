@@ -54,7 +54,7 @@ import java.util.UUID;
 /**
  * Плеєр під пульт. Спершу грає сам файл (ExoPlayer: MKV, MP4, HEVC, AV1 — якщо телевізор уміє);
  * що телевізор не тягне — просить у Хати MP4-копію або потік, перекодований на льоту.
- * Позиція йде на VidBox кожні 10 с, тож «продовжити» працює й на телефоні, й на сайті.
+ * Позиція йде в кінотеатр кожні 10 с, тож «продовжити» спільне з сайтом.
  */
 public class PlayerActivity extends Activity {
 
@@ -63,9 +63,10 @@ public class PlayerActivity extends Activity {
     private final Prefs prefs = App.app.prefs;
     private final Api api = App.app.api;
 
-    // черга
-    private List<String> ids = new ArrayList<>();
-    private Video v;
+    /** Що грає зараз (null, поки кінотеатр не відповів) і що буде далі. */
+    private Video v, next;
+    private String wanted;
+    private boolean wantedFromStart;
 
     // джерело: raw — оригінал, copy — MP4-копія з Хати, live — перекодування на льоту
     private String source = "raw";
@@ -98,7 +99,6 @@ public class PlayerActivity extends Activity {
     // перемотка утриманням
     private boolean scrubbing;
     private long scrubTarget;
-    private int bubbleSec;
     private long bubbleAt;
 
     // наступне
@@ -110,16 +110,9 @@ public class PlayerActivity extends Activity {
         Ui.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         quality = prefs.quality();
-        ArrayList<String> got = getIntent().getStringArrayListExtra("ids");
-        if (got != null) ids = got;
-        Video first = App.app.video(getIntent().getStringExtra("id"));
         buildUi();
         buildPlayer();
-        if (first == null) {
-            finish();
-            return;
-        }
-        startVideo(first, getIntent().getBooleanExtra("fromStart", false), null);
+        startVideo(getIntent().getStringExtra("id"), getIntent().getBooleanExtra("fromStart", false));
         tick.run();
     }
 
@@ -143,7 +136,7 @@ public class PlayerActivity extends Activity {
         title.setTextColor(Color.WHITE);
         Ui.oneLine(title);
         t.addView(title);
-        sub = Ui.monoText(this, "", 13, 0xFFB8C2D3);
+        sub = Ui.text(this, "", 13, 0xFFE0CFC9);
         Ui.oneLine(sub);
         t.addView(sub, Ui.lin(-1, -2, 0, Ui.u(8), 0, 0));
         top = t;
@@ -156,12 +149,12 @@ public class PlayerActivity extends Activity {
         bar = new Bar(this);
         bt.addView(bar, Ui.lin(-1, Ui.u(22)));
         LinearLayout times = Ui.hbox(this);
-        timeL = Ui.monoText(this, "", 15, Color.WHITE);
+        timeL = Ui.text(this, "", 15, Color.WHITE);
         times.addView(timeL, new LinearLayout.LayoutParams(0, -2, 1));
-        timeR = Ui.monoText(this, "", 15, 0xFFB8C2D3);
+        timeR = Ui.text(this, "", 15, 0xFFE0CFC9);
         times.addView(timeR);
         bt.addView(times, Ui.lin(-1, -2, 0, Ui.u(6), 0, 0));
-        hints = Ui.text(this, "OK — пауза   ◀ ▶ — перемотка (утримуйте)   ▼ — субтитри, звук, якість   Back — вийти", 12, 0xFF8E99AD);
+        hints = Ui.text(this, "OK — пауза   ◀ ▶ — перемотка (утримуйте)   ▼ — субтитри, звук, якість   Back — вийти", 12, 0xFFB09A98);
         Ui.oneLine(hints);
         bt.addView(hints, Ui.lin(-1, -2, 0, Ui.u(10), 0, 0));
         bottom = bt;
@@ -173,7 +166,7 @@ public class PlayerActivity extends Activity {
         center.setVisibility(View.GONE);
         root.addView(center, Ui.frame(Ui.u(120), Ui.u(120), Gravity.CENTER));
 
-        bubble = Ui.monoText(this, "", 22, Color.WHITE);
+        bubble = Ui.text(this, "", 22, Color.WHITE);
         bubble.setBackground(Ui.round(0x99000000, 14));
         bubble.setPadding(Ui.u(18), Ui.u(10), Ui.u(18), Ui.u(10));
         bubble.setVisibility(View.GONE);
@@ -184,7 +177,7 @@ public class PlayerActivity extends Activity {
         root.addView(spinner, Ui.frame(Ui.u(56), Ui.u(56), Gravity.CENTER));
 
         notice = Ui.text(this, "", 15, Color.WHITE);
-        notice.setBackground(Ui.round(0xCC141922, 12));
+        notice.setBackground(Ui.round(0xE6241119, 12));
         notice.setPadding(Ui.u(18), Ui.u(12), Ui.u(18), Ui.u(12));
         notice.setVisibility(View.GONE);
         FrameLayout.LayoutParams np = Ui.frame(-2, -2, Gravity.TOP | Gravity.END);
@@ -192,7 +185,7 @@ public class PlayerActivity extends Activity {
         root.addView(notice, np);
 
         nextBox = Ui.text(this, "", 16, Color.WHITE);
-        nextBox.setBackground(Ui.outline(0xE6141922, Ui.pal.acc, 2, 14));
+        nextBox.setBackground(Ui.outline(0xF2241119, Ui.pal.acc, 2, 14));
         nextBox.setPadding(Ui.u(20), Ui.u(14), Ui.u(20), Ui.u(14));
         nextBox.setVisibility(View.GONE);
         FrameLayout.LayoutParams xp = Ui.frame(Ui.u(380), -2, Gravity.BOTTOM | Gravity.END);
@@ -201,7 +194,7 @@ public class PlayerActivity extends Activity {
 
         errorBox = Ui.vbox(this);
         errorBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        errorBox.setBackground(Ui.round(0xEE141922, 16));
+        errorBox.setBackground(Ui.round(0xF2241119, 16));
         errorBox.setPadding(Ui.u(30), Ui.u(24), Ui.u(30), Ui.u(24));
         errorText = Ui.text(this, "", 16, Color.WHITE);
         errorText.setGravity(Gravity.CENTER);
@@ -210,6 +203,7 @@ public class PlayerActivity extends Activity {
         eb.setGravity(Gravity.CENTER);
         eb.addView(Ui.button(this, "Спробувати ще", x -> retry()), Ui.lin(-2, -2, 0, Ui.u(18), Ui.u(12), 0));
         eb.addView(Ui.button(this, "Через Хату 720p", x -> {
+            if (v == null) return;
             hideError();
             playLive(fitH(720), absPos());
         }), Ui.lin(-2, -2, 0, Ui.u(18), Ui.u(12), 0));
@@ -228,7 +222,7 @@ public class PlayerActivity extends Activity {
         s.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
                 CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
         float[] k = {1.0f, 1.25f, 1.5f};
-        s.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * k[Math.max(0, Math.min(2, prefs.subsSize()))]);
+        s.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * k[prefs.subsSize()]);
         s.setApplyEmbeddedFontSizes(false);
         s.setApplyEmbeddedStyles(false);
         s.setBottomPaddingFraction(0.06f);
@@ -239,13 +233,7 @@ public class PlayerActivity extends Activity {
                 .setConnectTimeoutMs(8000)
                 .setReadTimeoutMs(30000)
                 .setAllowCrossProtocolRedirects(true)
-                .setUserAgent("VidBox-TV");
-        String cookie = api.cookie();
-        if (cookie != null) {
-            Map<String, String> h = new HashMap<>();
-            h.put("Cookie", cookie);
-            http.setDefaultRequestProperties(h);
-        }
+                .setUserAgent("Kino-TV");
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
         // пам'яті в телевізора мало: буфер обмежений і за часом, і за обсягом
         DefaultLoadControl load = new DefaultLoadControl.Builder()
@@ -269,18 +257,10 @@ public class PlayerActivity extends Activity {
     }
 
     // ── відео ──
-    private Video next() {
-        int i = ids.indexOf(v.id);
-        if (i < 0 || i + 1 >= ids.size()) return null;
-        return App.app.video(ids.get(i + 1));
-    }
-
-    private int indexInQueue() {
-        return ids.indexOf(v.id);
-    }
-
-    private void startVideo(Video nv, boolean fromStart, Double at) {
-        v = nv;
+    private void startVideo(String id, boolean fromStart) {
+        wanted = id;
+        wantedFromStart = fromStart;
+        v = next = null;
         sid = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         watchStart = null;
         watched = 0;
@@ -294,37 +274,33 @@ public class PlayerActivity extends Activity {
         extSubs = new ArrayList<>();
         source = "raw";
         offset = 0;
-
-        title.setText(v.ep > 0 ? "Серія " + v.ep + (v.epTitle.isEmpty() ? "" : " · " + v.epTitle) : v.title);
-        updateSub();
-        poke();
-
-        Library lib = App.app.lib;
-        boolean resume = lib == null || lib.resume;
-        double startAt = at != null ? at : !fromStart && v.resumable(resume) ? v.pos : 0;
-        if (startAt > 0 && at == null) {
-            showNotice("Продовжую з " + Ui.dur(startAt) + "   ·   0 — з початку");
-        }
-        final long ms = (long) (startAt * 1000);
-        final String id = v.id;
         spinner.setVisibility(View.VISIBLE);
-        // спершу дізнаємось про субтитри-файли (ШІ тощо), щоб не перезапускати відео заради них
-        App.bg(this, () -> api.extSubs(id), list -> {
-            if (!id.equals(v.id)) return;
-            extSubs = list;
-            open(ms);
-        }, e -> {
-            if (!id.equals(v.id)) return;
-            open(ms);
-        });
+        App.bg(this, () -> {
+            App.awaitPings();
+            Play p = api.play(id);
+            List<ExtSub> subs = new ArrayList<>();
+            try {                  // субтитри-файли потрібні до початку, щоб не перезапускати відео заради них
+                subs = api.extSubs(id);
+            } catch (Exception ignored) {
+            }
+            return new Object[]{p, subs};
+        }, r -> {
+            if (!id.equals(wanted)) return;
+            Play p = (Play) r[0];
+            v = p.v;
+            next = p.next;
+            //noinspection unchecked
+            extSubs = (List<ExtSub>) r[1];
+            title.setText(v.title);
+            poke();
+            boolean resume = !fromStart && App.app.cfg.resume && v.pos > 15 && v.dur > 0 && v.pos < v.dur * 0.95;
+            if (resume) showNotice("Продовжую з " + Ui.dur(v.pos) + "   ·   0 — з початку");
+            open(resume ? (long) (v.pos * 1000) : 0);
+        }, e -> showError("Не вдалося відкрити відео: " + e.getMessage() + "."));
     }
 
     private void updateSub() {
-        StringBuilder s = new StringBuilder();
-        if (v.ep > 0) s.append(v.series());
-        else s.append(v.shortFolder());
-        int qi = indexInQueue();
-        if (ids.size() > 1 && qi >= 0) s.append("   ·   ").append(qi + 1).append(" з ").append(ids.size());
+        StringBuilder s = new StringBuilder(v.sub);
         String r = v.res();
         switch (source) {
             case "live":
@@ -337,12 +313,11 @@ public class PlayerActivity extends Activity {
                 if (!r.isEmpty()) s.append("   ·   ").append(r);
                 if (!v.vc.isEmpty()) s.append(" ").append(v.vc.toUpperCase(Locale.ROOT));
         }
-        sub.setText(s.toString());
+        sub.setText(s.toString().replaceFirst("^ *· *", ""));
     }
 
     private boolean ffmpeg() {
-        Library l = App.app.lib;
-        return l == null || l.ffmpeg;
+        return App.app.cfg.ffmpeg;
     }
 
     /** Що грати: оригінал чи потік з Хати — за вибором якості й можливостями телевізора. */
@@ -423,6 +398,7 @@ public class PlayerActivity extends Activity {
 
     /** Телевізор не тягне файл → MP4-копія, якщо вже є, інакше потік на льоту, а в крайньому разі — готуємо копію. */
     private void fallback(String reason) {
+        if (v == null) return;
         long at = absPos();
         if ("raw".equals(source) && (v.ready || ffmpeg())) {
             player.stop();
@@ -453,7 +429,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void pollPrepare(String id, JSONObject st, long at) {
-        if (!id.equals(v.id)) return;
+        if (!id.equals(wanted) || v == null) return;
         String state = st.optString("state", "none");
         if ("ready".equals(state)) {
             preparing = false;
@@ -474,6 +450,10 @@ public class PlayerActivity extends Activity {
     }
 
     private void retry() {
+        if (v == null) {
+            startVideo(wanted, wantedFromStart);
+            return;
+        }
         hideError();
         long at = absPos();
         player.stop();
@@ -544,20 +524,14 @@ public class PlayerActivity extends Activity {
 
     // ── облік перегляду ──
     private void ping(boolean isEnd) {
-        if (watchStart == null) return;
+        if (v == null || watchStart == null) return;
         if (watched < 1 && !isEnd) return;
         double d = durMs() / 1000.0;
         double at = isEnd ? d : absPos() / 1000.0;
         JSONObject o = Api.json("sid", sid, "id", v.id, "pos", at, "dur", d,
                 "watched", Math.round(watched * 10) / 10.0, "start", watchStart, "ended", isEnd);
-        App.app.localPos(v.id, isEnd || (d > 0 && at >= d * 0.95) ? 0 : at);
         lastPing = System.currentTimeMillis();
-        App.fire(() -> {
-            try {
-                api.ping(o);
-            } catch (Exception ignored) {
-            }
-        });
+        App.ping(o);
     }
 
     // ── події плеєра ──
@@ -592,7 +566,7 @@ public class PlayerActivity extends Activity {
 
         @Override
         public void onTracksChanged(Tracks tracks) {
-            if (!"raw".equals(source) || tracks.getGroups().isEmpty()) return;
+            if (v == null || !"raw".equals(source) || tracks.getGroups().isEmpty()) return;
             boolean hasV = false, okV = false, hasA = false, okA = false;
             for (Tracks.Group g : tracks.getGroups()) {
                 if (g.getType() == C.TRACK_TYPE_VIDEO) {
@@ -609,30 +583,28 @@ public class PlayerActivity extends Activity {
     };
 
     private void onEnded() {
-        Video nx = next();
-        Library lib = App.app.lib;
-        if (nx == null) {
+        if (next == null) {
             showNotice("Кінець");
             root.postDelayed(this::finish, 1500);
             return;
         }
-        if (lib != null && !lib.autoplayNext) {
-            nextBox.setText("Далі: " + label(nx) + "\nOK — дивитися   ·   Back — вийти");
+        if (!App.app.cfg.autoplayNext) {
+            nextBox.setText("Далі: " + label(next) + "\nOK — дивитися   ·   Back — вийти");
             nextBox.setVisibility(View.VISIBLE);
             countdown = 0;
             return;
         }
-        countdown = lib == null ? 8 : Math.max(1, lib.nextDelay);
-        showCountdown(nx);
+        countdown = Math.max(1, App.app.cfg.nextDelay);
+        showCountdown();
     }
 
-    private String label(Video x) {
-        return x.ep > 0 ? "серія " + x.ep + (x.epTitle.isEmpty() ? "" : " · " + x.epTitle) : x.title;
+    private static String label(Video x) {
+        return x.sub.isEmpty() ? x.title : x.sub;
     }
 
-    private void showCountdown(Video nx) {
-        if (countdown < 0 || nx == null) return;
-        nextBox.setText("Далі через " + countdown + " с:  " + label(nx) + "\nOK — зараз   ·   Back — скасувати");
+    private void showCountdown() {
+        if (countdown < 0 || next == null) return;
+        nextBox.setText("Далі через " + countdown + " с:  " + label(next) + "\nOK — зараз   ·   Back — скасувати");
         nextBox.setVisibility(View.VISIBLE);
         if (countdown == 0) {
             goNext();
@@ -641,18 +613,17 @@ public class PlayerActivity extends Activity {
         root.postDelayed(() -> {
             if (countdown > 0) {
                 countdown--;
-                showCountdown(next());
+                showCountdown();
             }
         }, 1000);
     }
 
     private void goNext() {
-        Video nx = next();
-        if (nx == null) return;
+        if (next == null) return;
         if (!ended) ping(true);
-        countdown = -1;
+        String id = next.id;
         player.stop();
-        startVideo(nx, false, null);
+        startVideo(id, false);
     }
 
     // ── інтерфейс: показати, сховати, оновити ──
@@ -697,7 +668,9 @@ public class PlayerActivity extends Activity {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (player == null || v == null) return;
+            if (player == null) return;
+            root.postDelayed(this, 250);
+            if (v == null) return;
             long cur = absPos();
             long dur = durMs();
             long shown = scrubbing ? scrubTarget : cur;
@@ -720,9 +693,7 @@ public class PlayerActivity extends Activity {
             }
             if (bubble.getVisibility() == View.VISIBLE && System.currentTimeMillis() - bubbleAt > 900 && !scrubbing) {
                 bubble.setVisibility(View.GONE);
-                bubbleSec = 0;
             }
-            root.postDelayed(this, 250);
         }
     };
 
@@ -739,6 +710,12 @@ public class PlayerActivity extends Activity {
 
         // вікно помилки: кнопки в ньому ходять звичайним фокусом
         if (errorBox.getVisibility() == View.VISIBLE && code != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+
+        if (v == null) {       // ще відкриваємо: працює лише «назад»
+            if (code != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+            if (up) finish();
+            return true;
+        }
 
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -774,7 +751,7 @@ public class PlayerActivity extends Activity {
                 return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT:
             case KeyEvent.KEYCODE_CHANNEL_UP:
-                if (up && next() != null) goNext();
+                if (up) goNext();
                 return true;
             case KeyEvent.KEYCODE_MEDIA_STOP:
                 if (up) finish();
@@ -854,7 +831,6 @@ public class PlayerActivity extends Activity {
         scrubTarget = Math.max(0, Math.min(scrubTarget + (long) dir * step * mul * 1000L, d > 0 ? d - 1000 : Long.MAX_VALUE));
         long now = System.currentTimeMillis();
         int deltaSec = (int) ((scrubTarget - absPos()) / 1000);
-        bubbleSec = deltaSec;
         bubbleAt = now;
         bubble.setText((deltaSec >= 0 ? "+" : "−") + Ui.dur(Math.abs(deltaSec)).replaceFirst("^$", "0:00") + "   →   " + Ui.dur(scrubTarget / 1000.0));
         bubble.setVisibility(View.VISIBLE);
@@ -894,26 +870,13 @@ public class PlayerActivity extends Activity {
             view.setResizeMode(resize);
             showNotice("Кадр: " + rz[(ri + 1) % 3]);
         });
-        Video nx = next();
-        if (nx != null) {
-            names.add("Наступне:  " + label(nx));
+        if (next != null) {
+            names.add("Наступне:  " + label(next));
             acts.add(this::goNext);
         }
         names.add("З початку");
         acts.add(() -> seekAbs(0));
-        names.add(v.vote == 1 ? "👍  Подобається (прибрати)" : "👍  Подобається");
-        acts.add(() -> {
-            int nv = v.vote == 1 ? 0 : 1;
-            App.fire(() -> {
-                try {
-                    api.vote(v.id, nv);
-                } catch (Exception ignored) {
-                }
-            });
-            v.vote = nv;
-            showNotice(nv == 1 ? "Позначено: подобається" : "Оцінку прибрано");
-        });
-        dialog().setTitle(v.ep > 0 ? v.series() + " · серія " + v.ep : v.title)
+        dialog().setTitle(v.title + (v.sub.isEmpty() ? "" : "  ·  " + v.sub))
                 .setItems(names.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
@@ -1057,13 +1020,17 @@ public class PlayerActivity extends Activity {
     }
 
     // ── життєвий цикл ──
+    /** Тут, а не в onStop: попередній екран оновлює «Продовжити» раніше, ніж плеєр зупиниться. */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (!ended) ping(false);
+    }
+
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null && v != null) {
-            if (!ended) ping(false);
-            player.pause();
-        }
+        player.pause();
     }
 
     @Override

@@ -17,7 +17,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Застосунки-супутники з того самого релізу «latest», що й Домівка (зараз — VidBox).
+ * Застосунки-супутники з того самого релізу «latest», що й Домівка (зараз — «Кіно»).
  * Якщо такого застосунку на телевізорі ще немає, Домівка сама пропонує його встановити —
  * без флешки: завантажує APK і відкриває системний встановлювач. Оновлює він себе вже сам.
  */
@@ -35,10 +35,11 @@ final class Companions {
         }
     }
 
+    // пакет і назви файлів — від першої версії, інакше встановлений застосунок не оновиться
     static final Companion[] ALL = {
-            new Companion("ua.vidbox.tv", "VidBox", "vidbox-tv.json", "vidbox-tv.apk",
-                    "Фільми, серіали й аніме з Хати прямо на телевізорі: «продовжити перегляд», "
-                            + "субтитри ШІ українською, керування пультом."),
+            new Companion("ua.vidbox.tv", "Кіно", "vidbox-tv.json", "vidbox-tv.apk",
+                    "Домашній кінотеатр Хати на телевізорі: фільми, серіали й аніме, "
+                            + "«продовжити перегляд», українські субтитри, керування пультом."),
     };
 
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -74,7 +75,7 @@ final class Companions {
         return prefs(c).getString("comp_" + x.pkg + "_name", "");
     }
 
-    /** Рядок для меню Домівки: «Встановити VidBox» / «Оновити VidBox до 1.1» або null. */
+    /** Рядок для меню Домівки: «Встановити Кіно» / «Оновити Кіно до версії 2.0» або null. */
     static String menuLabel(Context c, Companion x) {
         int have = installedCode(c, x.pkg), avail = availableCode(c, x);
         if (have < 0) return "Встановити " + x.name + (avail > 0 ? " (" + availableName(c, x) + ")" : "");

@@ -21,8 +21,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * Оновлення VidBox по повітрю (так само, як у лаунчера): GitHub Actions викладає vidbox-tv.apk і
- * vidbox-tv.json у реліз «latest», апка перевіряє його і пропонує встановити нову версію.
+ * Оновлення по повітрю (так само, як у лаунчера): GitHub Actions викладає vidbox-tv.apk і vidbox-tv.json
+ * у реліз «latest», застосунок перевіряє його і пропонує встановити нову версію. Назви файлів не міняти:
+ * їх питають уже встановлені версії й Домівка.
  */
 final class Updater {
 
@@ -46,7 +47,7 @@ final class Updater {
     }
 
     private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("vidbox", Context.MODE_PRIVATE);
+        return c.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE);
     }
 
     static int currentCode(Context c) {
@@ -126,7 +127,7 @@ final class Updater {
                     prompt(activity, name);
                 }
             } else if (manual) {
-                toast(activity, "У вас найновіша версія VidBox (" + currentName(activity) + ")");
+                toast(activity, "У вас найновіша версія (" + currentName(activity) + ")");
             }
         });
     }
@@ -134,7 +135,7 @@ final class Updater {
     private static void prompt(Activity activity, String name) {
         String notes = prefs(activity).getString(P_AVAILABLE_NOTES, "");
         new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Нова версія VidBox: " + name)
+                .setTitle("Нова версія «Кіно»: " + name)
                 .setMessage((notes.isEmpty() ? "" : notes + "\n\n")
                         + "У вас версія " + currentName(activity) + ". "
                         + "Завантажити і встановити зараз? Займе менше хвилини.")
@@ -154,6 +155,8 @@ final class Updater {
             return;
         }
         prefs(activity).edit().putInt("seen_version_code", code).apply();
+        //noinspection ResultOfMethodCallIgnored
+        new File(activity.getCacheDir(), APK_NAME).delete();     // завантажене оновлення вже стоїть
         boolean updated;
         try {
             android.content.pm.PackageInfo pi =
@@ -178,7 +181,7 @@ final class Updater {
             notes = "";
         }
         new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("VidBox оновлено до версії " + currentName(activity))
+                .setTitle("«Кіно» оновлено до версії " + currentName(activity))
                 .setMessage(notes)
                 .setPositiveButton("Чудово", null)
                 .show();
@@ -190,7 +193,7 @@ final class Updater {
         }
         busy = true;
         final AlertDialog progress = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Оновлення VidBox")
+                .setTitle("Оновлення «Кіно»")
                 .setMessage("Завантажую...")
                 .setCancelable(false)
                 .show();
@@ -292,7 +295,7 @@ final class Updater {
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(20_000);
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("User-Agent", "VidBox-TV");
+            conn.setRequestProperty("User-Agent", "Kino-TV");
             int code = conn.getResponseCode();
             if (code >= 300 && code < 400) {
                 String next = conn.getHeaderField("Location");

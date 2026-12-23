@@ -1,11 +1,11 @@
-# VidBox для телевізора: збірка і перевірка на емуляторі Android TV 7.0 (як Bravis)
-# зі справжнім сервером VidBox з репозиторію hata і тестовими відео.
+# «Кіно» для телевізора: збірка і перевірка на емуляторі Android TV 7.0 (як Bravis). Оновлюємо версію з релізу
+# до цієї збірки. Кінотеатр підставний (vidbox-tv/e2e/kino.py): репозиторій hata приватний, звідси його не видно.
 # Реліз робить build.yml (з main), тут — лише перевірка: скріншоти й журнал в артефакті.
-name: VidBox TV
+name: Kino TV
 
 on:
   push:
-    branches: [main, vidbox-tv]
+    branches: [main, "claude/**"]
     paths:
       - "vidbox-tv/**"
       - "launcher/**"
@@ -61,10 +61,6 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: AfricaEE112/hata
-          path: hata
       - uses: actions/download-artifact@v4
         with:
           name: vidbox-tv-apk
@@ -87,16 +83,11 @@ jobs:
               || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg; }
           fi
           [ -x "$HOME/ffmpeg/bin/ffmpeg" ] && echo "$HOME/ffmpeg/bin" >> "$GITHUB_PATH" || true
-      - name: Test videos cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/vids
-            ~/anime
-            ~/manga
-          key: tv-e2e-videos-${{ hashFiles('hata/apps/vidbox/android/e2e/server.sh') }}
-      - name: Start VidBox server with test videos
-        run: bash hata/apps/vidbox/android/e2e/server.sh
+      - name: Start the stand-in cinema
+        run: |
+          nohup python3 vidbox-tv/e2e/kino.py 8810 /tmp/kino > kino.log 2>&1 &
+          for i in $(seq 120); do curl -sf http://127.0.0.1:8810/api/hello && exit 0; sleep 1; done
+          cat kino.log; exit 1
       - name: Run on Android TV 7.0 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -129,4 +120,4 @@ jobs:
           git commit -q -m "CI report ${{ github.run_number }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" vidbox-tv-ci
       - name: Fail if the check failed
-        run: test -f ci-out/OK
+        run: cat ci-out/FAIL 2>/dev/null; test -f ci-out/OK
